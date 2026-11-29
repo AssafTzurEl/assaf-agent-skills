@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin.json",
+  "name": "slide-md-format",
+  "version": "1.0.0",
+  "description": "The specification of the slide-authoring Markdown (slide-md) format shared by hebrew-md-to-pptx and pptx-to-slide-md: sections, slide labels, speaker notes, and the Design Instructions block for the deck's designer.",
+  "author": {
+    "name": "Assaf Tzur-El",
+    "email": "assaf@tzurel.co.il"
+  },
+  "homepage": "https://github.com/AssafTzurEl/assaf-agent-skills",
+  "repository": "https://github.com/AssafTzurEl/assaf-agent-skills",
+  "license": "MIT",
+  "keywords": ["slides", "markdown", "format", "spec", "presentations", "speaker-notes"]
+}

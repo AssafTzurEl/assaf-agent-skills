@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
   "name": "assaf",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Assaf Tzur-El's personal collection of Agent Skills (the open SKILL.md standard), each cataloged as an individually installable plugin.",
   "owner": {
     "name": "Assaf Tzur-El",
@@ -55,6 +55,18 @@
       },
       "category": "productivity",
       "tags": ["pptx", "powerpoint", "markdown", "slides", "extract"]
+    },
+    {
+      "name": "slide-md-format",
+      "source": "./slide-md-format",
+      "description": "The slide-authoring Markdown (slide-md) format spec shared by hebrew-md-to-pptx and pptx-to-slide-md, including the Design Instructions block for the deck's designer.",
+      "version": "1.0.0",
+      "author": {
+        "name": "Assaf Tzur-El",
+        "email": "assaf@tzurel.co.il"
+      },
+      "category": "productivity",
+      "tags": ["slides", "markdown", "format", "spec", "presentations"]
     }
   ]
 }

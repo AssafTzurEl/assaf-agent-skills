@@ -8,8 +8,13 @@ manifest and the skill itself.
 <skill>/
   .claude-plugin/plugin.json          plugin manifest
   skills/<skill>/SKILL.md             the skill
-  skills/<skill>/...                  scripts, templates, requirements.txt
+  skills/<skill>/requirements.txt     Python dependencies (skills with scripts)
+  skills/<skill>/scripts/             code the skill runs
+  skills/<skill>/assets/              files used in the output (e.g. template.docx)
+  skills/<skill>/references/          documents Claude reads on demand
 ```
+
+Follow the Agent Skills convention for the inner folder: code in `scripts/`, output templates in `assets/`, on-demand reading in `references/`. Nothing but `SKILL.md` and `requirements.txt` in the skill's root.
 
 ## Versioning: change all four places together
 
@@ -52,6 +57,16 @@ metadata:
   version: X.Y.Z
   author: Assaf Tzur-El
 ```
+
+## The slide-md format
+
+Slide-authoring Markdown (slide-md) is shared by `hebrew-md-to-pptx` (reads it), `pptx-to-slide-md` (writes it), and the user's talk-building projects (write it). Its only full specification is the `slide-md-format` skill's `SKILL.md`. Do not copy the spec elsewhere: the two converters' `SKILL.md` files carry a short summary and tell Claude to load `slide-md-format` for the rest; their scripts are the real parsers and don't read the spec.
+
+The format has its own version, `metadata.format-version` (MAJOR.MINOR) in `slide-md-format`'s `SKILL.md`, separate from the skill versions. MAJOR: old files stop working as before; MINOR: an addition writers and readers need to know. A format change means, together:
+
+1. update `slide-md-format` (its `format-version`, its "Changes from format N" section, and a skill version bump);
+2. update both converters' scripts and their summaries, and their `metadata.format-version` (the format they implement), with their own version bumps;
+3. re-check a round trip (`MD → PPTX → MD → PPTX → MD`; the two MD files must match) with test files in `Temp/`.
 
 ## Dependencies
 
