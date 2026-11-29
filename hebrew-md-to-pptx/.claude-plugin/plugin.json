@@ -1,8 +1,8 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-plugin.json",
   "name": "hebrew-md-to-pptx",
-  "version": "1.0.2",
-  "description": "Convert Hebrew or mixed Hebrew/English slide-Markdown into an RTL-aware PowerPoint .pptx skeleton (real title/body placeholders, sections, speaker notes, per-paragraph direction).",
+  "version": "2.0.0",
+  "description": "Convert Hebrew or mixed Hebrew/English slide-authoring Markdown (slide-md) into an RTL-aware PowerPoint .pptx skeleton (real title/body placeholders, sections, speaker notes, per-paragraph direction).",
   "author": {
     "name": "Assaf Tzur-El",
     "email": "assaf@tzurel.co.il"

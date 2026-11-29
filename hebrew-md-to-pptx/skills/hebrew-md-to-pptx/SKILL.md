@@ -1,161 +1,128 @@
 ---
 name: hebrew-md-to-pptx
 description: >-
-  Convert a Markdown file written in the user's slide-authoring format (with
-  Hebrew or mixed Hebrew/English) into a basic, RTL-aware PowerPoint .pptx
-  skeleton. Use whenever the user wants to turn slide-Markdown (blocks separated
-  by `---`, content/notes separated by `===`, section/slide labels and presenter
-  instructions in [brackets]) into an editable deck, or complains that pasting
-  such Markdown into PowerPoint breaks right-to-left alignment, flips the
-  punctuation around English, or flags every Hebrew word as a typo. Produces real
-  title/body placeholders, native PowerPoint sections, speaker notes, tables,
-  embedded images, and per-paragraph text direction. The output is intentionally
-  unstyled, ready to be themed afterwards by hand or with the pptx skill.
+  Convert a Markdown file written in the user's slide-authoring Markdown (slide-md) format (with Hebrew or mixed Hebrew/English) into a basic, RTL-aware PowerPoint .pptx skeleton. Use whenever the user wants to turn slide-md (blocks separated by `---`, content/notes separated by `===`, `# [Section …]` / `## [Slide …]` labels, `**Speaker Notes:**` and `**Design Instructions:**` blocks) into an editable deck, or complains that pasting such Markdown into PowerPoint breaks right-to-left alignment, flips the punctuation around English, or flags every Hebrew word as a typo. Produces real title/body placeholders, native PowerPoint sections, speaker notes with a Design Instructions block for the deck's designer (e.g. Claude for PowerPoint), tables, embedded images, and per-paragraph text direction. The output is intentionally unstyled, ready to be designed afterwards.
 metadata:
-  version: 1.0.2
+  version: 2.0.0
+  format-version: "2.0"
   author: Assaf Tzur-El
 ---
 
-# Hebrew slide-Markdown → PPTX
+# Hebrew slide-md → PPTX
 
-Converts a Markdown deck written in the slide-authoring format into a clean,
-RTL-aware `.pptx` skeleton. This is the slide counterpart of the
-`hebrew-md-to-docx` skill, and the inverse of `pptx-to-slide-md` (so a deck can
-round-trip: PPTX → slide-Markdown → PPTX).
+Converts a Markdown deck written in slide-authoring Markdown (slide-md) into a clean, RTL-aware `.pptx` skeleton. This is the slide counterpart of the `hebrew-md-to-docx` skill, and the inverse of `pptx-to-slide-md` (so a deck can round-trip: PPTX → slide-md → PPTX).
 
 ## Why this skill exists
 
-Pasting slide-Markdown into PowerPoint forces the user to right-align every
-Hebrew paragraph by hand, and still leaves bugs: punctuation and brackets around
-English (`ו-CTO.`, `[^]`) drift to the wrong side, and every Hebrew word is
-underlined as a spelling mistake because the runs carry no Hebrew language tag.
-This skill fixes all of that at the OOXML level and lays out one slide per block
-with the title, body, and speaker notes in the right places.
+Pasting slide-md into PowerPoint forces the user to right-align every Hebrew paragraph by hand, and still leaves bugs: punctuation and brackets around English (`ו-CTO.`, `[^]`) drift to the wrong side, and every Hebrew word is underlined as a spelling mistake because the runs carry no Hebrew language tag. This skill fixes all of that at the OOXML level and lays out one slide per block with the title, body, and speaker notes in the right places. Design (theme, layouts, animations) is a later step, driven by the Design Instructions the author wrote.
 
-## How to use
+## How to run it
 
-The converter is `md_to_pptx_he.py` (Python 3; needs `python-pptx`, `mistune`,
-and `Pillow`):
+The converter is `scripts/md_to_pptx_he.py` (Python 3; needs `python-pptx`, `mistune`, and `Pillow`, listed in `requirements.txt`):
 
 ```bash
 pip install python-pptx mistune Pillow --break-system-packages   # if needed
-python md_to_pptx_he.py INPUT.md -o OUTPUT.pptx
+python scripts/md_to_pptx_he.py INPUT.md -o OUTPUT.pptx
 ```
 
 Options:
 
-- `--template DECK.pptx` – build on a template so the output inherits a specific
-  theme, fonts, and slide layouts (see below). Without it, python-pptx's plain
-  default theme is used.
-- `--overrides overrides.json` – pin the base direction of ambiguous paragraphs
-  (`{ "3": "rtl", "12": "ltr" }`, keyed by the index printed to stderr).
-- `--code-font Consolas` – monospace font for code spans/blocks. Default
-  `Consolas`.
+- `--template DECK.pptx` – build on a template so the output inherits a specific theme, fonts, and slide layouts. Without it, python-pptx's plain default theme is used.
+- `--overrides overrides.json` – pin the base direction of ambiguous paragraphs (`{ "3": "rtl", "12": "ltr" }`, keyed by the index printed to stderr).
+- `--code-font Consolas` – monospace font for code spans/blocks. Default `Consolas`.
 
-Slide size: without a template the deck is **16:9 widescreen** (13.33"×7.5"), and
-the title/body placeholders are widened to fill it. With `--template`, the
-template's own slide size and layouts are kept as-is.
+Slide size: without a template the deck is **16:9 widescreen** (13.33"×7.5"), and the title/body placeholders are widened to fill it. With `--template`, the template's own slide size and layouts are kept as-is.
 
-By default, run the converter without `--template` — it uses python-pptx's
-plain default theme, since the output is meant to be styled afterwards anyway.
-Only use `--template DECK.pptx` if the user explicitly asks for a specific
-template, theme, fonts, or layouts to be applied.
+By default, run the converter without `--template`: the output is meant to be designed afterwards anyway. Only use `--template` if the user explicitly asks for a specific template, theme, fonts, or layouts.
 
-## Input format
+## Input format (summary)
 
-The document is a sequence of slide blocks. `---` on its own line separates
-slides; `===` separates a slide's body from its speaker notes.
+The converter reads **slide-md format 2.0**. The full specification is the `slide-md-format` skill; load it when you need more than this summary (writing or fixing a slide-md file, or an input the summary doesn't cover).
 
 ```markdown
-# [Section 1: Section Name (~time)]   <- starts a native PowerPoint section
-## [Slide 1: Brief Description]        <- scaffolding label, dropped from the slide
+# [Section 1: Section Name (~N min)]   <- native PowerPoint section "Section Name (~N min)"
 
-# Slide Title                          <- the real slide title
-Body markdown: bullets, numbered lists, tables, **bold**, *italic*, `code`, [links](url).
-[presenter instruction]                <- moved to the speaker notes
-[image: path/to/pic.png — "alt"]       <- embedded onto the slide
-[^]                                    <- a click marker; also moved to notes
+## [Slide 1: Description (~N min)]     <- slide label, dropped
+
+# Slide Title                          <- the slide title
+
+Slide content: bullets, numbered lists, tables, **bold**, *italic*, `code`, [links](url).
+
+[image: path/to/pic.png — "alt"]       <- embedded on the slide
+
+"A quote worth showing."
+[quote, large font]                    <- design instruction for the text above it
 
 ===
 
 **Speaker Notes:**
-Notes in markdown. Single line breaks are preserved.
+
+- Notes in Markdown, with presenter cues inline: [^] click, [pause], …
+
+**Design Instructions:**
+
+Bullets on click, one per click.
 
 ---
-
-## [Slide 2: ...]
-# Next Slide Title
-...
 ```
 
-Key rules:
-
-- **Section labels** `# [Section N: Name]` start a native PowerPoint section. The
-  label `Section N:` is stripped; only the name (everything after the colon,
-  e.g. `Section Name (~time)`) is used. Every following slide belongs to that
-  section until the next section label.
-- **Slide labels** `## [Slide N: ...]` are scaffolding for the author and are
-  dropped. A lone `[Slide N]` line (as produced by `pptx-to-slide-md`) is also
-  recognised as a slide label and dropped, so an extracted deck round-trips.
-- **Slide title** is the first `# Heading` inside the body. `# (untitled)` (and
-  `# (Slide N — untitled)`) is treated as an empty title.
-- **Presenter instructions** in `[brackets]` inside the body — animations, demos,
-  `[^]` click markers, etc. — are removed from the slide and appended to the
-  speaker notes under a "Presenter instructions:" heading. (`[text](url)` is a
-  link, not an instruction, and is kept.)
-- **Images** written as `[image: path — "alt"]` are embedded onto the slide
-  (path resolved relative to the input .md). The alt text is ignored.
-- `[hidden slide]` markers are dropped (the converter does not re-hide slides).
-
-## Direction handling (the RTL core)
-
-Unlike Word, PowerPoint sets text direction per **paragraph**, and there is no
-per-run RTL flag. So:
-
-- Each paragraph's base direction is chosen by the **majority of strong
-  directional characters** (Hebrew vs Latin), and written as `a:pPr/@rtl` plus a
-  matching `@algn` (right for RTL, left for LTR).
-- Within a paragraph, text is split into runs by script, and each run is tagged
-  with a **language** (`a:rPr/@lang` = `he-IL` or `en-US`). This does two jobs:
-  the spell-checker uses the Hebrew dictionary for Hebrew runs (no more
-  everything-is-a-typo), and PowerPoint resolves bidi per run so neutral
-  punctuation (dash, dot, brackets) around English joins the Hebrew side instead
-  of drifting LTR. Digits stay LTR so numbers like `1920` never reverse.
-- Near-even paragraphs are printed to stderr as **ambiguous**; resolve them with
-  `--overrides` keyed by the printed index.
-- Tables whose header is Hebrew-dominant get right-to-left column order
-  (`a:tbl` `@rtl`).
+- `---` separates slides; `===` separates the slide content from the notes.
+- Section labels (`# [Section N: Name]`, or bare `[Section N: Name]`) start a native section named after the text that follows the colon. Slide labels (`## [Slide N: …]`, or bare `[Slide N]`) are dropped.
+- The first `# Heading` is the slide title; `# (untitled)` means no title.
+- In the slide content, `[image: …]` is embedded, `[hidden slide]` is dropped, links and code are kept, and **any other `[bracket]` is a design instruction**: it is removed from the slide and added to the Design Instructions block, labeled with the text it followed.
+- The notes are carried as written, brackets included. `*(none)*` means no notes.
+- `**Design Instructions:**` is the last block of the notes.
 
 ## What gets converted
 
-| Markdown | PowerPoint |
+| slide-md | PowerPoint |
 | --- | --- |
-| `# Title` (first heading in body) | slide title placeholder |
+| `# [Section …]` | native section |
+| `# Title` (first heading in the slide content) | slide title placeholder |
 | paragraphs, `##`+ headings | body placeholder paragraphs (headings bold) |
 | `-` / `1.` lists | bulleted / auto-numbered paragraphs with hanging indent |
 | `**bold**`, `*italic*`, `~~strike~~` | run formatting |
-| `` `code` `` / ```` ``` ```` blocks | monospace runs (LTR) |
+| `` `code` `` / fenced blocks | monospace runs (LTR) |
 | `[text](url)` | hyperlinked runs |
 | tables | a table shape (RTL column order when Hebrew) |
-| `[image: ...]` | embedded picture |
-| body `[brackets]`, `[^]` | appended to speaker notes |
+| `[image: …]` | embedded picture |
+| other `[brackets]` in the slide content | lines in the notes' Design Instructions block, as `"<text>": <instruction>` |
 | speaker notes | notes pane; single line breaks preserved |
+| `**Design Instructions:**` block | end of the notes pane, after a bold `Design Instructions:` paragraph |
 
-## Speaker notes
+## Speaker notes and the Design Instructions block
 
-Notes keep the author's line structure: a single newline becomes a real line
-break (Markdown would otherwise collapse it to a space). Bulleted/numbered notes
-get a hanging indent so the marker is spaced from the text even though the notes
-text frame defines no list styles.
+Notes keep the author's line structure: a single newline becomes a real line break. Bulleted/numbered notes get a hanging indent so the marker is spaced from the text even though the notes text frame defines no list styles.
+
+When a slide has design instructions (its own block, or brackets moved from the slide content), the notes end with:
+
+1. an empty paragraph (unless the notes are otherwise empty),
+2. a bold `Design Instructions:` paragraph,
+3. an empty paragraph,
+4. the author's Design Instructions block, then the moved brackets, one per paragraph. A moved bracket is labeled with up to ~40 characters of the text it followed: `"Premature optimization is the root of…": quote, large font, middle of the slide`. A bracket right after the title has no label.
+
+A `[^]` in the slide content is not part of format 2: it is moved like any other bracket ("click step here: reveal what follows on click") and a warning is printed.
+
+## Next step: design in PowerPoint
+
+The deck is an unstyled skeleton. The usual next step is Claude for PowerPoint, working through a few slides at a time. Give the user this prompt to paste (with the slide range filled in):
+
+> Work on slides N–M. For each slide, read the "Design Instructions:" block at the end of the speaker notes and apply it (animations, formatting). The rest of the notes are for the presenter; don't change them. When you're done, list per slide what you did, then ask me whether to delete those slides' Design Instructions blocks.
+
+In a new Claude for PowerPoint chat, paste the full prompt again; within the same chat, "do slides X–Y" is enough. The `[^]` marks in the notes help it line click steps up with the presenter's cues.
+
+## Direction handling (the RTL core)
+
+Unlike Word, PowerPoint sets text direction per **paragraph**, and there is no per-run RTL flag. So:
+
+- Each paragraph's base direction is chosen by the **majority of strong directional characters** (Hebrew vs Latin), and written as `a:pPr/@rtl` plus a matching `@algn` (right for RTL, left for LTR).
+- Within a paragraph, text is split into runs by script, and each run is tagged with a **language** (`a:rPr/@lang` = `he-IL` or `en-US`). This does two jobs: the spell-checker uses the Hebrew dictionary for Hebrew runs (no more everything-is-a-typo), and PowerPoint resolves bidi per run so neutral punctuation (dash, dot, brackets) around English joins the Hebrew side instead of drifting LTR. Digits stay LTR so numbers like `1920` never reverse.
+- Near-even paragraphs are printed to stderr as **ambiguous**; resolve them with `--overrides` keyed by the printed index.
+- Tables whose header is Hebrew-dominant get right-to-left column order (`a:tbl` `@rtl`).
 
 ## Limitations
 
-- The output is a plain, unstyled skeleton (default theme). Styling — colors,
-  fonts, layouts — is a deliberate later step.
-- Table and image positioning is a rough estimate (text height can't be known in
-  advance), so a slide that mixes a lot of body text with a table/image may need
-  manual repositioning.
-- Animations are not created; their description is only recorded in the notes.
+- The output is a plain, unstyled skeleton (default theme). Styling, layouts, and animations are a deliberate later step, described by the Design Instructions.
+- Table and image positioning is a rough estimate (text height can't be known in advance), so a slide that mixes a lot of body text with a table/image may need manual repositioning.
 - Hidden slides come through visible (the marker is dropped).
-- Every content slide uses the "Title and Content" layout; pick other layouts by
-  hand afterwards.
+- Every content slide uses the "Title and Content" layout.

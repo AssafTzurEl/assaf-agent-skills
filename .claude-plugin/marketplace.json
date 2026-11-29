@@ -23,8 +23,8 @@
     {
       "name": "hebrew-md-to-pptx",
       "source": "./hebrew-md-to-pptx",
-      "description": "Convert Hebrew or mixed Hebrew/English slide-Markdown into an RTL-aware PowerPoint .pptx skeleton.",
-      "version": "1.0.2",
+      "description": "Convert Hebrew or mixed Hebrew/English slide-authoring Markdown (slide-md) into an RTL-aware PowerPoint .pptx skeleton.",
+      "version": "2.0.0",
       "author": {
         "name": "Assaf Tzur-El",
         "email": "assaf@tzurel.co.il"

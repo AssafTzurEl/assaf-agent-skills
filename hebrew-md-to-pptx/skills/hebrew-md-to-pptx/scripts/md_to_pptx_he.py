@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-Hebrew slide-Markdown -> PowerPoint (.pptx) converter, RTL-aware.
+Hebrew slide-authoring Markdown (slide-md) -> PowerPoint (.pptx) converter, RTL-aware.
 
-See SKILL.md for the full input-format spec. Produces a basic, editable .pptx
+Reads slide-md format 2.0 (specified in the slide-md-format skill; SKILL.md
+has a summary). Produces a basic, editable .pptx
 skeleton (one slide per block, native PowerPoint sections, speaker notes), to be
 styled afterwards. Without a template the deck is 16:9 widescreen.
 
@@ -136,14 +137,18 @@ class Director:
 # Slide-format parsing
 # ---------------------------------------------------------------------------
 
-SECTION_RE = re.compile(r"^#\s+\[\s*Section\b[^\]]*\]\s*$", re.IGNORECASE)
+SECTION_RE = re.compile(r"^(?:#\s+)?\[\s*Section\b[^\]]*\]\s*$", re.IGNORECASE)
 SLIDE_HDR_RE = re.compile(r"^##\s+\[\s*Slide\b[^\]]*\]\s*$", re.IGNORECASE)
 SLIDE_LABEL_RE = re.compile(r"^\s*\[\s*Slide\s+\d+[^\]]*\]\s*$", re.IGNORECASE)
-SECTION_NAME_RE = re.compile(r"^#\s+\[\s*(.*?)\s*\]\s*$")
+SECTION_NAME_RE = re.compile(r"^(?:#\s+)?\[\s*(.*?)\s*\]\s*$")
 TITLE_RE = re.compile(r"^#\s+(.+?)\s*$")
 UNTITLED_RE = re.compile(r"^\(\s*(?:slide\b.*?)?untitled.*\)$", re.IGNORECASE)
 SEP_NOTES_RE = re.compile(r"^===\s*$")
 NOTES_LABEL_RE = re.compile(r"^\s*\*\*\s*Speaker Notes\s*:?\s*\*\*\s*$", re.IGNORECASE)
+DESIGN_LABEL_RE = re.compile(r"^\s*\*\*\s*Design Instructions\s*:?\s*\*\*\s*$", re.IGNORECASE)
+NONE_NOTES_RE = re.compile(r"^\s*[*_]\(\s*none\s*\)[*_]\s*$", re.IGNORECASE)
+DESIGN_LABEL = "Design Instructions:"
+ANCHOR_MAX = 40
 
 
 def section_name(line):
@@ -159,23 +164,52 @@ CODE_SEG_RE = re.compile(
 
 
 def extract_brackets(text):
-    """Pull presenter instructions ([...]) out of body text -> (clean, [instr]).
-    Code (fenced blocks and inline spans) is left untouched, so C# attributes
-    such as [Fact] stay in the code."""
+    """Pull bracketed items ([...]) out of body text -> (clean, [(instr, anchor)]).
+    The anchor is the text the item followed (the nearest non-empty line above
+    it, or the start of its own line), so a design instruction can be labeled
+    with the text it refers to. Code (fenced blocks and inline spans) is left
+    untouched, so C# attributes such as [Fact] stay in the code."""
     out, instr, pos = [], [], 0
     for m in CODE_SEG_RE.finditer(text):
-        clean, found = _extract_brackets_plain(text[pos:m.start()])
+        clean, found = _extract_brackets_plain(text[pos:m.start()], "".join(out))
         out.append(clean); instr.extend(found)
         out.append(m.group(0)); pos = m.end()
-    clean, found = _extract_brackets_plain(text[pos:])
+    clean, found = _extract_brackets_plain(text[pos:], "".join(out))
     out.append(clean); instr.extend(found)
     return "".join(out), instr
 
 
-def _extract_brackets_plain(text):
+_ANCHOR_PREFIX_RE = re.compile(r"^\s*(?:#+\s+|>\s*|[-*+]\s+|\d+[.)]\s+)+")
+_ANCHOR_QUOTES = "\"'“”‘’״"
+
+
+def anchor_text(prefix):
+    """Plain text of the last non-empty line of `prefix`, shortened."""
+    for line in reversed(prefix.split("\n")):
+        line = line.strip()
+        if not line or re.match(r"^(`{3,}|~{3,})", line):
+            continue
+        line = _ANCHOR_PREFIX_RE.sub("", line)
+        for mark in ("**", "__", "~~", "`", "*"):
+            line = line.replace(mark, "")
+        line = " ".join(line.split()).strip(_ANCHOR_QUOTES + " ")
+        if not line:
+            continue
+        if len(line) > ANCHOR_MAX:
+            cut = line[:ANCHOR_MAX]
+            sp = cut.rfind(" ")
+            if sp > ANCHOR_MAX // 2:
+                cut = cut[:sp]
+            line = cut.rstrip(" ,.;:") + "…"
+        return line
+    return ""
+
+
+def _extract_brackets_plain(text, before=""):
     """Bracket extraction on text known to contain no code.
     A '[...]' immediately followed by '(' is a Markdown link and kept. Brackets
-    kept literally (so '[^]' stays recognisable). One nesting level tolerated."""
+    kept literally (so '[^]' stays recognisable). One nesting level tolerated.
+    `before` is the body text preceding `text`, used for anchors."""
     out, instr = [], []
     i, n = 0, len(text)
     while i < n:
@@ -192,7 +226,8 @@ def _extract_brackets_plain(text):
                 after = text[j] if j < n else ""
                 if after == "(":
                     out.append(text[i:j]); i = j; continue
-                instr.append(text[i:j]); i = j; continue
+                instr.append((text[i:j], anchor_text(before + "".join(out))))
+                i = j; continue
         out.append(ch); i += 1
     return "".join(out), instr
 
@@ -208,19 +243,25 @@ def parse_document(text):
             if SLIDE_HDR_RE.match(ln) or SLIDE_LABEL_RE.match(ln):
                 continue
             kept.append(ln)
-        body_part, notes_part = _split_notes(kept)
-        if not body_part.strip() and not notes_part.strip():
+        body_part, notes_part, design_part = _split_notes(kept)
+        if not body_part.strip() and not notes_part.strip() and not design_part.strip():
             continue
         title, body_md = _extract_title(body_part)
         body_md, instr = extract_brackets(body_md)
+        notes_md = notes_part.strip("\n")
+        if NONE_NOTES_RE.match(notes_md):
+            notes_md = ""
         slides.append({"section": sect, "title": title,
                        "body_md": body_md.strip("\n"),
-                       "notes_md": notes_part.strip("\n"),
+                       "notes_md": notes_md,
+                       "design_md": design_part.strip("\n"),
                        "instructions": instr})
     return slides
 
 
 def _split_notes(lines):
+    """-> (body, notes, design). The Design Instructions block is the last
+    block of the notes: everything after its label belongs to it."""
     for i, ln in enumerate(lines):
         if SEP_NOTES_RE.match(ln):
             notes = lines[i + 1:]
@@ -228,8 +269,14 @@ def _split_notes(lines):
                 notes.pop(0)
             if notes and NOTES_LABEL_RE.match(notes[0]):
                 notes.pop(0)
-            return "\n".join(lines[:i]), "\n".join(notes)
-    return "\n".join(lines), ""
+            design = []
+            for k, nl in enumerate(notes):
+                if DESIGN_LABEL_RE.match(nl):
+                    design = notes[k + 1:]
+                    notes = notes[:k]
+                    break
+            return "\n".join(lines[:i]), "\n".join(notes), "\n".join(design)
+    return "\n".join(lines), "", ""
 
 
 def _extract_title(body):
@@ -495,11 +542,19 @@ def parse_image(instruction, base_dir):
     m = IMAGE_RE.match(inside)
     if not m:
         return None
-    rest = re.sub(r'\s*[—-]\s*".*"\s*$', "", m.group(1)).strip()
+    rest = re.sub(r'\s*[—–-]\s*".*"\s*$', "", m.group(1)).strip()
     if not rest:
         return None
     path = rest if os.path.isabs(rest) else os.path.join(base_dir, rest)
     return path if os.path.exists(path) else None
+
+
+def design_line(instruction, anchor):
+    """A body bracket as a Design Instructions line: '"anchor": text'."""
+    inner = instruction.strip()[1:-1].strip()
+    if inner == "^":
+        inner = "click step here: reveal what follows on click"
+    return f'"{anchor}": {inner}' if anchor else inner
 
 
 def is_hidden_marker(instruction):
@@ -524,23 +579,40 @@ def add_image(slide, path, left, top, max_w, max_h):
 # Speaker notes
 # ---------------------------------------------------------------------------
 
-def write_notes(slide, notes_md, note_instr, director, code_font):
-    if not notes_md and not note_instr:
+def write_notes(slide, notes_md, design_md, design_lines, director, code_font):
+    """Speaker notes, then (if any) the Design Instructions block: a blank
+    paragraph, the bold label, a blank paragraph, the author's own design
+    instructions, then the instructions moved from the slide body."""
+    if not notes_md and not design_md and not design_lines:
         return
     tf = slide.notes_slide.notes_text_frame
-    BodyWriter(tf, director, code_font).write(md_tokens(notes_md))
-    if note_instr:
-        p = tf.add_paragraph()
+    writer = BodyWriter(tf, director, code_font)
+    writer.write(md_tokens(notes_md))
+    if not design_md and not design_lines:
+        return
+
+    def plain_para():
+        p = writer._para()
         set_para_direction(p, rtl=False)
         _set_bullet(p, "none")
-        r = p.add_run(); r.text = "Presenter instructions:"; r.font.bold = True
-        set_run_lang(r, EN_LANG)
-        for ins in note_instr:
-            ip = tf.add_paragraph()
-            direction, _ = director.decide(ins)
-            set_para_direction(ip, direction == "rtl")
-            _set_bullet(ip, "char")
-            add_text(ip, ins)
+        return p
+
+    if not writer.first:
+        plain_para()
+    r = plain_para().add_run(); r.text = DESIGN_LABEL; r.font.bold = True
+    set_run_lang(r, EN_LANG)
+    plain_para()
+    # One instruction per line: a line that doesn't continue a list starts its
+    # own paragraph (instead of a line break inside the previous one).
+    design_md = re.sub(r"(?<=\S)\n(?=[ \t]*(?![-*+][ \t]|\d+[.)][ \t])\S)",
+                       "\n\n", design_md)
+    writer.write(md_tokens(design_md))
+    for line in design_lines:
+        p = writer._para()
+        direction, _ = director.decide(line)
+        set_para_direction(p, direction == "rtl")
+        _set_bullet(p, "none")
+        add_text(p, line)
 
 
 # ---------------------------------------------------------------------------
@@ -601,7 +673,7 @@ def build(slides, out_path, template, overrides, code_font, base_dir):
         prs.slide_height = WIDE_H
     director = Director(overrides)
     layout = prs.slide_layouts[1]
-    slide_sections, no_title = [], []
+    slide_sections, no_title, warnings = [], [], []
     content_w = prs.slide_width - Inches(1.0)   # 0.5" margins each side
 
     for n, sl in enumerate(slides, start=1):
@@ -620,12 +692,19 @@ def build(slides, out_path, template, overrides, code_font, base_dir):
             else:
                 no_title.append(n)
 
-        images, note_instr = [], []
-        for ins in sl["instructions"]:
+        images, design_lines = [], []
+        for ins, anchor in sl["instructions"]:
             if is_hidden_marker(ins):
                 continue
             img = parse_image(ins, base_dir)
-            (images if img else note_instr).append(img or ins)
+            if img:
+                images.append(img)
+                continue
+            if ins.strip()[1:-1].strip() == "^":
+                warnings.append(f"slide {n}: [^] in the slide body is not part of "
+                                "format 2; describe click steps in the Design "
+                                "Instructions block instead")
+            design_lines.append(design_line(ins, anchor))
 
         body_ph = _body_placeholder(slide)
 
@@ -666,11 +745,12 @@ def build(slides, out_path, template, overrides, code_font, base_dir):
                           if body_ph is not None else Inches(4))
             cursor = add_image(slide, img, left, cursor, width, avail_h)
 
-        write_notes(slide, sl["notes_md"], note_instr, director, code_font)
+        write_notes(slide, sl["notes_md"], sl["design_md"], design_lines,
+                    director, code_font)
 
     add_sections(prs, slide_sections)
     prs.save(out_path)
-    return director, no_title
+    return director, no_title, warnings
 
 
 def _body_placeholder(slide):
@@ -688,7 +768,7 @@ def _body_placeholder(slide):
 # ---------------------------------------------------------------------------
 
 def main():
-    ap = argparse.ArgumentParser(description="Hebrew slide-Markdown -> PPTX (RTL-aware)")
+    ap = argparse.ArgumentParser(description="Hebrew slide-md -> PPTX (RTL-aware)")
     ap.add_argument("input")
     ap.add_argument("-o", "--output")
     ap.add_argument("--template", help="base .pptx to inherit theme/layouts from")
@@ -709,9 +789,11 @@ def main():
         sys.exit("No slides found. Check the input format (--- between slides).")
 
     base_dir = os.path.dirname(os.path.abspath(args.input))
-    director, no_title = build(slides, out, args.template, overrides,
+    director, no_title, warnings = build(slides, out, args.template, overrides,
                                args.code_font, base_dir)
     print(f"Wrote {out}  ({len(slides)} slides)")
+    for w in warnings:
+        print(f"Warning: {w}", file=sys.stderr)
     if no_title:
         print(f"\nNote: {len(no_title)} slide(s) had no title line: {no_title}",
               file=sys.stderr)
