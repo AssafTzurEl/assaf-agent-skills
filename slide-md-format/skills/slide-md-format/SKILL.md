@@ -1,7 +1,7 @@
 ---
 name: slide-md-format
 description: >-
-  The specification of the slide-authoring Markdown (slide-md) format: the plain-text format for authoring a talk's or a course's slides and speaker notes, which hebrew-md-to-pptx turns into a PowerPoint deck and pptx-to-slide-md extracts back from one. Use whenever writing, editing, reviewing, or validating a slide-md file (blocks separated by `---`, notes after `===`, `# [Section …]` and `## [Slide …]` labels, `**Speaker Notes:**`, `**Design Instructions:**`), when deciding where an animation, formatting, or design instruction should go, or when another skill needs the full format. Not for converting files – use hebrew-md-to-pptx or pptx-to-slide-md for that.
+  The specification of the slide-authoring Markdown (slide-md) format: the plain-text format for authoring a talk's or a course's slides and speaker notes, which slide-md-to-pptx turns into a PowerPoint deck and pptx-to-slide-md extracts back from one. Use whenever writing, editing, reviewing, or validating a slide-md file (blocks separated by `---`, notes after `===`, `# [Section …]` and `## [Slide …]` labels, `**Speaker Notes:**`, `**Design Instructions:**`), when deciding where an animation, formatting, or design instruction should go, or when another skill needs the full format. Not for converting files – use slide-md-to-pptx or pptx-to-slide-md for that.
 metadata:
   version: 1.0.0
   format-version: "2.0"
@@ -13,7 +13,7 @@ metadata:
 Slide-authoring Markdown (slide-md) is a plain-text format for authoring slide decks in Markdown. It is the shared contract between three parties:
 
 - **The author** (the user, usually working with Claude on a talk or a course) writes it.
-- **`hebrew-md-to-pptx`** reads it and builds an unstyled `.pptx` skeleton.
+- **`slide-md-to-pptx`** reads it and builds an unstyled `.pptx` skeleton.
 - **`pptx-to-slide-md`** writes it by extracting an existing `.pptx`, so a deck can round-trip: `PPTX → slide-md → PPTX`.
 
 After conversion, the deck is designed in PowerPoint, usually by Claude for PowerPoint, which reads each slide's **Design Instructions** block from the speaker notes and applies it (animations, layout, formatting).

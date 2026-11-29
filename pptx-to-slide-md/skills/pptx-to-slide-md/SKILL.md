@@ -10,7 +10,7 @@ metadata:
 
 # PPTX → slide-md
 
-Convert an existing `.pptx` back into the plain-text format the user writes slides in, so a finished deck becomes editable source again. The output can be converted back with `hebrew-md-to-pptx`.
+Convert an existing `.pptx` back into the plain-text format the user writes slides in, so a finished deck becomes editable source again. The output can be converted back with `slide-md-to-pptx`.
 
 ## Target format (summary)
 

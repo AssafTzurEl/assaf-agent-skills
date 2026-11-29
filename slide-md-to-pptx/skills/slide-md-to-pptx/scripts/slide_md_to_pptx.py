@@ -768,7 +768,7 @@ def _body_placeholder(slide):
 # ---------------------------------------------------------------------------
 
 def main():
-    ap = argparse.ArgumentParser(description="Hebrew slide-md -> PPTX (RTL-aware)")
+    ap = argparse.ArgumentParser(description="slide-md -> PPTX (RTL-aware)")
     ap.add_argument("input")
     ap.add_argument("-o", "--output")
     ap.add_argument("--template", help="base .pptx to inherit theme/layouts from")

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin.json",
+  "name": "slide-md-to-pptx",
+  "version": "2.0.0",
+  "description": "Convert slide-authoring Markdown (slide-md) – English, Hebrew, or mixed – into a PowerPoint .pptx skeleton with full RTL support (real title/body placeholders, sections, speaker notes, per-paragraph direction).",
+  "author": {
+    "name": "Assaf Tzur-El",
+    "email": "assaf@tzurel.co.il"
+  },
+  "homepage": "https://github.com/AssafTzurEl/assaf-agent-skills",
+  "repository": "https://github.com/AssafTzurEl/assaf-agent-skills",
+  "license": "MIT",
+  "keywords": ["slide-md", "hebrew", "rtl", "bidi", "markdown", "pptx", "powerpoint", "slides"]
+}

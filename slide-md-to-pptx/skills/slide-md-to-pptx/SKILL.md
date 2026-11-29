@@ -1,14 +1,14 @@
 ---
-name: hebrew-md-to-pptx
+name: slide-md-to-pptx
 description: >-
-  Convert a Markdown file written in the user's slide-authoring Markdown (slide-md) format (with Hebrew or mixed Hebrew/English) into a basic, RTL-aware PowerPoint .pptx skeleton. Use whenever the user wants to turn slide-md (blocks separated by `---`, content/notes separated by `===`, `# [Section …]` / `## [Slide …]` labels, `**Speaker Notes:**` and `**Design Instructions:**` blocks) into an editable deck, or complains that pasting such Markdown into PowerPoint breaks right-to-left alignment, flips the punctuation around English, or flags every Hebrew word as a typo. Produces real title/body placeholders, native PowerPoint sections, speaker notes with a Design Instructions block for the deck's designer (e.g. Claude for PowerPoint), tables, embedded images, and per-paragraph text direction. The output is intentionally unstyled, ready to be designed afterwards.
+  Convert a file written in the user's slide-authoring Markdown (slide-md) format – English, Hebrew, or mixed Hebrew/English – into a basic PowerPoint .pptx skeleton with full right-to-left (RTL) support. Use whenever the user wants to turn slide-md (blocks separated by `---`, content/notes separated by `===`, `# [Section …]` / `## [Slide …]` labels, `**Speaker Notes:**` and `**Design Instructions:**` blocks) into an editable deck, or complains that pasting such Markdown into PowerPoint breaks right-to-left alignment, flips the punctuation around English, or flags every Hebrew word as a typo. Produces real title/body placeholders, native PowerPoint sections, speaker notes with a Design Instructions block for the deck's designer (e.g. Claude for PowerPoint), tables, embedded images, and per-paragraph text direction. The output is intentionally unstyled, ready to be designed afterwards.
 metadata:
   version: 2.0.0
   format-version: "2.0"
   author: Assaf Tzur-El
 ---
 
-# Hebrew slide-md → PPTX
+# slide-md → PPTX
 
 Converts a Markdown deck written in slide-authoring Markdown (slide-md) into a clean, RTL-aware `.pptx` skeleton. This is the slide counterpart of the `hebrew-md-to-docx` skill, and the inverse of `pptx-to-slide-md` (so a deck can round-trip: PPTX → slide-md → PPTX).
 
@@ -18,11 +18,11 @@ Pasting slide-md into PowerPoint forces the user to right-align every Hebrew par
 
 ## How to run it
 
-The converter is `scripts/md_to_pptx_he.py` (Python 3; needs `python-pptx`, `mistune`, and `Pillow`, listed in `requirements.txt`):
+The converter is `scripts/slide_md_to_pptx.py` (Python 3; needs `python-pptx`, `mistune`, and `Pillow`, listed in `requirements.txt`):
 
 ```bash
 pip install python-pptx mistune Pillow --break-system-packages   # if needed
-python scripts/md_to_pptx_he.py INPUT.md -o OUTPUT.pptx
+python scripts/slide_md_to_pptx.py INPUT.md -o OUTPUT.pptx
 ```
 
 Options:

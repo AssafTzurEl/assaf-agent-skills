@@ -60,7 +60,7 @@ metadata:
 
 ## The slide-md format
 
-Slide-authoring Markdown (slide-md) is shared by `hebrew-md-to-pptx` (reads it), `pptx-to-slide-md` (writes it), and the user's talk-building projects (write it). Its only full specification is the `slide-md-format` skill's `SKILL.md`. Do not copy the spec elsewhere: the two converters' `SKILL.md` files carry a short summary and tell Claude to load `slide-md-format` for the rest; their scripts are the real parsers and don't read the spec.
+Slide-authoring Markdown (slide-md) is shared by `slide-md-to-pptx` (reads it), `pptx-to-slide-md` (writes it), and the user's talk-building projects (write it). Its only full specification is the `slide-md-format` skill's `SKILL.md`. Do not copy the spec elsewhere: the two converters' `SKILL.md` files carry a short summary and tell Claude to load `slide-md-format` for the rest; their scripts are the real parsers and don't read the spec.
 
 The format has its own version, `metadata.format-version` (MAJOR.MINOR) in `slide-md-format`'s `SKILL.md`, separate from the skill versions. MAJOR: old files stop working as before; MINOR: an addition writers and readers need to know. A format change means, together:
 
