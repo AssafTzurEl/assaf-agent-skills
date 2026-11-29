@@ -10,7 +10,7 @@ description: >-
   hyperlinks, and centered images with captions, and sets per-paragraph text
   direction automatically.
 metadata:
-  version: 1.1.1
+  version: 1.1.2
   author: Assaf Tzur-El
 ---
 
@@ -29,11 +29,11 @@ the wrong way. This skill fixes all of that at the OOXML level.
 
 ## How to use
 
-The converter is `md_to_docx_he.py` (Python 3; needs `python-docx` and `mistune`):
+The converter is `scripts/md_to_docx_he.py` (Python 3; needs `python-docx` and `mistune`):
 
 ```
 pip install python-docx mistune --break-system-packages   # if not already present
-python md_to_docx_he.py INPUT.md -o OUTPUT.docx
+python scripts/md_to_docx_he.py INPUT.md -o OUTPUT.docx
 ```
 
 Options:
@@ -49,7 +49,7 @@ A `.docx` always carries its own styles, so the output's look (fonts, heading
 styles, spacing) comes from the template it is built on — not from the user's
 `Normal.dotm` at open time. Three levels:
 
-1. **Bundled default** – if `template.docx` sits next to the script, it is used
+1. **Bundled default** – if `assets/template.docx` exists, it is used
    automatically. The bundled one here matches the user's Word defaults
    (Aptos + Arial for Hebrew).
 2. **Per-run override** – pass `--template path.docx` to use a different one.

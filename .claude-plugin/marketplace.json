@@ -12,7 +12,7 @@
       "name": "hebrew-md-to-docx",
       "source": "./hebrew-md-to-docx",
       "description": "Convert Hebrew or mixed Hebrew/English Markdown into a properly formatted, RTL-aware Word .docx.",
-      "version": "1.1.1",
+      "version": "1.1.2",
       "author": {
         "name": "Assaf Tzur-El",
         "email": "assaf@tzurel.co.il"

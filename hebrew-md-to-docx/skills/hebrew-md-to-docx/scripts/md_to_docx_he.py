@@ -903,13 +903,13 @@ def convert(md_path, out_path, overrides, code_font, template=None):
         plugins=["table", "strikethrough", "url"],
     )
     tokens = md(text)
-    # Base the document on a template if given (or a bundled template.docx next
-    # to this script); otherwise use python-docx's stock default. The converter
+    # Base the document on a template if given (or a bundled template.docx in
+    # the skill's assets/ folder); otherwise use python-docx's stock default. The converter
     # is template-agnostic: it supplies its own numbering and table borders and
     # only relies on Normal / Heading N / Quote, which any Word template has.
     if template is None:
         bundled = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                               "template.docx")
+                               os.pardir, "assets", "template.docx")
         if os.path.exists(bundled):
             template = bundled
     doc = Document(template) if template else Document()

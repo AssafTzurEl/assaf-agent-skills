@@ -64,7 +64,7 @@ assaf-agent-skills/
 │   └── marketplace.json          # catalogs each skill as a plugin (marketplace name: assaf)
 ├── hebrew-md-to-docx/            # one plugin per skill
 │   ├── .claude-plugin/plugin.json
-│   └── skills/hebrew-md-to-docx/ # the actual skill (SKILL.md + scripts)
+│   └── skills/hebrew-md-to-docx/ # the actual skill: SKILL.md, scripts/, assets/
 ├── hebrew-md-to-pptx/
 │   ├── .claude-plugin/plugin.json
 │   └── skills/hebrew-md-to-pptx/
