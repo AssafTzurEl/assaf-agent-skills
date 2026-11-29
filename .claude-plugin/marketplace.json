@@ -47,8 +47,8 @@
     {
       "name": "pptx-to-slide-md",
       "source": "./pptx-to-slide-md",
-      "description": "Extract an existing PowerPoint .pptx back into slide-structured Markdown; inverse of hebrew-md-to-pptx, so a deck can round-trip.",
-      "version": "1.0.1",
+      "description": "Extract an existing PowerPoint .pptx back into slide-authoring Markdown (slide-md); inverse of hebrew-md-to-pptx, so a deck can round-trip.",
+      "version": "2.0.0",
       "author": {
         "name": "Assaf Tzur-El",
         "email": "assaf@tzurel.co.il"

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Extract a .pptx into the slide-Markdown authoring format.
+"""Extract a .pptx into slide-authoring Markdown (slide-md).
 
-Output is one block per slide, separated by `---`. Within a slide, `===`
-separates the body from the speaker notes. Blank lines between blocks are
-emitted so Markdown viewers render each as its own paragraph. A typical slide:
+Writes slide-md format 2.0 (specified in the slide-md-format skill). Output is
+one block per slide, separated by `---`. Within a slide, `===` separates the
+slide content from the notes. Blank lines between blocks are emitted so
+Markdown viewers render each as its own paragraph. A typical slide:
 
-    [Section 1: Overview]          (only before the first slide of a section)
+    # [Section 1: Overview]        (only before the first slide of a section)
 
-    [Slide 3]                      (position label; dropped on re-import)
+    ## [Slide 3]                   (position label; dropped on re-import)
 
     # Slide Title
 
@@ -16,26 +17,28 @@ emitted so Markdown viewers render each as its own paragraph. A typical slide:
 
     [image: assets/slide3_img1.png — "alt text"]
 
-    [animation — 2 click steps: ...]
-
     ===
 
     **Speaker Notes:**
 
     Notes as markdown (`*(none)*` when empty).
 
+    **Design Instructions:**
+
+    The notes' own Design Instructions block, if the deck still has one,
+    followed by a description of the slide's animations, if any.
+
     ---
 
 Rules:
   * `---` separates slides; `===` separates slide content from speaker notes.
-  * `[Section N: Name]` marks a presentation section (emitted only when the deck
-    uses sections); `[Slide N]` labels each slide by its position.
+  * `# [Section N: Name]` marks a presentation section (emitted only when the
+    deck uses sections); `## [Slide N]` labels each slide by its position.
   * The first `# heading` is the slide title.
-  * Presenter instructions (animations, demos, `[^]` clicks) live in [brackets]
-    in the content area; images are emitted as `[image: path — "alt"]`.
-
-The format is documented in full in SKILL.md and in
-docs/slide-markdown-format.md at the repo root.
+  * Images are emitted as `[image: path — "alt"]`; charts and SmartArt as
+    `[chart: …]` / `[SmartArt/diagram — …]`.
+  * Animations go in the notes' `**Design Instructions:**` block (last in the
+    notes), so a designer can rebuild them on a fresh deck.
 
 Usage:
     python extract.py input.pptx [-o output.md] [--images-dir DIR] [--no-images]
@@ -49,6 +52,7 @@ python-pptx does not expose, so we parse the raw XML. We report effect *category
 
 import argparse
 import os
+import re
 import sys
 
 from lxml import etree
@@ -185,7 +189,13 @@ def render_text_frame(tf, body_default, double_space=False):
         kind = bullet_kind(para, body_default)
         indent = "  " * level
         if kind == "none":
+            # In a slide body, a plain paragraph needs blank lines around it, or
+            # Markdown would merge it with its neighbors into one paragraph.
+            if not double_space and lines and lines[-1] != "":
+                lines.append("")
             lines.append(f"{indent}{md}")
+            if not double_space:
+                lines.append("")
             counters.clear()
         elif kind == "num":
             n = counters.get(level, 0) + 1
@@ -214,7 +224,8 @@ def render_text_frame(tf, body_default, double_space=False):
         if buf:
             chunks.append("\n".join(buf))
         return "\n\n".join(chunks)
-    return "\n".join(lines)
+    return "\n".join(l for k, l in enumerate(lines)
+                     if l != "" or (k and lines[k - 1] != ""))
 
 
 # ----------------------------------------------------------------------------
@@ -466,7 +477,7 @@ def parse_buildlist_only(timing, registry):
         else:
             notes.append(f"{label}: animated")
     if notes:
-        return "[animation:\n  " + "\n  ".join(notes) + "]"
+        return "Animations in the deck:\n" + "\n".join("- " + n for n in notes)
     return ""
 
 
@@ -500,13 +511,15 @@ def parse_animations(slide, registry):
             effs = "; ".join(s["effects"]) or "animation"
             if s["trigger"] == "click":
                 click_no += 1
-                lines.append(f"  click {click_no}: {effs}")
+                lines.append(f"- click {click_no}: {effs}")
             else:
-                lines.append(f"  (with/after previous): {effs}")
-        header = f"[animation \u2014 {click_no} click step{'s' if click_no != 1 else ''}:"
-        return header + "\n" + "\n".join(lines) + "]"
+                lines.append(f"- (with/after previous): {effs}")
+        header = (f"Animations in the deck \u2013 {click_no} "
+                  f"click step{'s' if click_no != 1 else ''}:")
+        return header + "\n" + "\n".join(lines)
     except Exception as exc:  # never let animation parsing break extraction
-        return f"[animation present \u2014 could not parse ({exc.__class__.__name__})]"
+        return ("Animations in the deck: present, could not parse "
+                f"({exc.__class__.__name__})")
 
 
 # ----------------------------------------------------------------------------
@@ -531,8 +544,6 @@ def extract_slide(slide, idx, ctx):
         content_blocks.extend(process_shape(shape, ctx))
 
     anim = parse_animations(slide, registry)
-    if anim:
-        content_blocks.append(anim)
 
     hidden = slide._element.get("show") == "0"
 
@@ -542,14 +553,18 @@ def extract_slide(slide, idx, ctx):
         body_parts.append("[hidden slide]")
     body_parts.extend(b for b in content_blocks if b.strip())
     body = "\n\n".join(body_parts)
-    content = f"[Slide {idx}]\n\n" + head + ("\n\n" + body if body else "")
+    content = f"## [Slide {idx}]\n\n" + head + ("\n\n" + body if body else "")
 
     notes_md = ""
     if slide.has_notes_slide:
         tf = slide.notes_slide.notes_text_frame
         if tf is not None:
             notes_md = render_text_frame(tf, body_default=False, double_space=True).strip()
+    notes_md, design_md = split_design(notes_md)
+    design = "\n\n".join(d for d in (design_md, anim) if d)
     notes_section = "**Speaker Notes:**\n\n" + (notes_md if notes_md else "*(none)*")
+    if design:
+        notes_section += "\n\n**Design Instructions:**\n\n" + design
 
     meta = {
         "idx": idx,
@@ -558,6 +573,20 @@ def extract_slide(slide, idx, ctx):
         "lines": {_norm(x) for x in ctx["text_lines"] if _norm(x)},
     }
     return content + "\n\n===\n\n" + notes_section, meta
+
+
+DESIGN_LABEL_RE = re.compile(r"^\s*(\*\*)?\s*Design Instructions\s*:?\s*(\*\*)?\s*$",
+                             re.IGNORECASE)
+
+
+def split_design(notes_md):
+    """Split rendered notes at the Design Instructions label (the last block of
+    the notes, any capitalization, bold or not) -> (notes, design)."""
+    lines = notes_md.split("\n")
+    for k, line in enumerate(lines):
+        if DESIGN_LABEL_RE.match(line):
+            return ("\n".join(lines[:k]).strip(), "\n".join(lines[k + 1:]).strip())
+    return notes_md, ""
 
 
 _MD_MARKS = str.maketrans("", "", "*~`")
@@ -679,7 +708,7 @@ def extract(path, images_dir, extract_images=True, slides_wanted=None):
             if sec_key != current_section:
                 current_section = sec_key
                 sec_idx, sec_name = sec_key
-                block = f"[Section {sec_idx}: {sec_name}]\n\n" + block
+                block = f"# [Section {sec_idx}: {sec_name}]\n\n" + block
         blocks.append(block)
         metas.append(meta)
     return "\n\n---\n\n".join(blocks), ctx["assets"], detect_build_sequences(metas)
@@ -703,7 +732,7 @@ def parse_slide_spec(spec, total):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Extract a .pptx into slide-Markdown format.")
+    ap = argparse.ArgumentParser(description="Extract a .pptx into slide-md format.")
     ap.add_argument("input", help="path to .pptx file")
     ap.add_argument("-o", "--output", help="output .md path (default: <input stem>.md)")
     ap.add_argument("--images-dir", help="directory for extracted images "

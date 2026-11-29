@@ -1,8 +1,8 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-plugin.json",
   "name": "pptx-to-slide-md",
-  "version": "1.0.1",
-  "description": "Extract an existing PowerPoint .pptx back into slide-structured Markdown (title + body per slide, presenter instructions in [brackets], speaker notes). Inverse of hebrew-md-to-pptx, so a deck can round-trip.",
+  "version": "2.0.0",
+  "description": "Extract an existing PowerPoint .pptx back into slide-authoring Markdown (slide-md) (title + body per slide, speaker notes, and a Design Instructions block describing animations). Inverse of hebrew-md-to-pptx, so a deck can round-trip.",
   "author": {
     "name": "Assaf Tzur-El",
     "email": "assaf@tzurel.co.il"
