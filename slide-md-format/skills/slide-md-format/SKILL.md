@@ -3,12 +3,12 @@ name: slide-md-format
 description: >-
   The specification of the slide-authoring Markdown (slide-md) format: the plain-text format for authoring a talk's or a course's slides and speaker notes, which slide-md-to-pptx turns into a PowerPoint deck and pptx-to-slide-md extracts back from one. Use whenever writing, editing, reviewing, or validating a slide-md file (blocks separated by `---`, notes after `===`, `# [Section …]` and `## [Slide …]` labels, `**Speaker Notes:**`, `**Design Instructions:**`), when deciding where an animation, formatting, or design instruction should go, or when another skill needs the full format. Not for converting files – use slide-md-to-pptx or pptx-to-slide-md for that.
 metadata:
-  version: 1.0.0
-  format-version: "2.0"
+  version: 1.1.0
+  format-version: "2.1"
   author: Assaf Tzur-El
 ---
 
-# The slide-md format (format version 2.0)
+# The slide-md format (format version 2.1)
 
 Slide-authoring Markdown (slide-md) is a plain-text format for authoring slide decks in Markdown. It is the shared contract between three parties:
 
@@ -30,6 +30,8 @@ This file is the only full copy of the spec. The converters carry a short summar
 | `## [Slide N: Description (~N min)]` | Slide label; authoring scaffolding only, dropped on build |
 | `# Heading` | The slide title (the first `#` heading in the slide content) |
 | `[image: path — "alt"]` | An image to embed on the slide |
+| `![alt](path)` | The same, in standard Markdown |
+| `[qr: https://… — "alt"]` | A QR code for the URL, generated and embedded on build |
 | `[hidden slide]` | Marks a hidden slide |
 | `[any other text]` in the slide content | A design instruction for the text just above it; moved to the Design Instructions block on build |
 | `**Speaker Notes:**` | Starts the speaker notes (after `===`) |
@@ -86,9 +88,12 @@ Everything between the title and `===` is the slide content, as Markdown: paragr
 
 ### Bracketed items in the slide content
 
-A `[…]` that is not a link (`[text](url)`) and is not inside code is one of:
+A `[…]` that is not a link (`[text](url)`) or a Markdown image (`![alt](path)`) and is not inside code is one of:
 
 - **An image** – `[image: path/to/picture.png — "alt text"]`. The path is relative to the MD file. The separator before the alt text is a dash (`—`, `–`, or `-`); the alt text is optional. Embedded on the slide on build.
+
+  Standard Markdown, `![alt text](path/to/picture.png)`, is accepted as an alias and means exactly the same. `[image: …]` is the canonical form, and the one `pptx-to-slide-md` writes. In the alias, put a path that contains spaces in angle brackets (`![alt](<my pics/a.png>)`) or write the spaces as `%20`. Either way the image has to be a local file: a web address is not downloaded. An image that can't be found becomes a design instruction, so it isn't lost.
+- **A QR code** – `[qr: https://example.com/talk — "alt text"]`. The separator and alt text work as for images. On build, the code is generated locally and points directly at the URL, with no redirect service in between. Write the full URL, scheme included (`https://`, `mailto:`, …) and without spaces; otherwise the bracket is an ordinary design instruction.
 - **A hidden-slide marker** – `[hidden slide]`. (The converter does not re-hide slides yet; the marker is dropped.)
 - **A design instruction** – anything else. Write it on its own line right after the text it refers to, or at the end of that line:
 
@@ -150,6 +155,13 @@ A slide with no design needs has no block.
 - Charts and SmartArt are described as `[chart: …]` / `[SmartArt/diagram — …]` in the slide content.
 - Styling (theme, fonts, colors, layouts) is out of scope. Formatting applied in PowerPoint is not turned back into instructions.
 
+## Changes from format version 2.0
+
+- New: `![alt](path)` is accepted as an alias of `[image: path — "alt"]`.
+- New: `[qr: URL — "alt"]` puts a generated QR code on the slide.
+
+Files written for 2.0 work as before.
+
 ## Changes from format version 1
 
 - New: the `**Design Instructions:**` block at the end of the notes.
@@ -161,6 +173,6 @@ A slide with no design needs has no block.
 
 - Every slide has a slide label, a `# Title` (or `# (untitled)`), `===`, and `**Speaker Notes:**`.
 - Every section label carries its minutes; slide labels carry theirs while writing.
-- The slide content holds only what the audience sees, plus images and bracketed design instructions right after their text.
+- The slide content holds only what the audience sees, plus images, QR codes, and bracketed design instructions right after their text.
 - Presenter cues stay inline in the notes; `[^]` counts match the slide's click steps.
 - Whole-slide design instructions go in a `**Design Instructions:**` block, last in the notes, worded explicitly.

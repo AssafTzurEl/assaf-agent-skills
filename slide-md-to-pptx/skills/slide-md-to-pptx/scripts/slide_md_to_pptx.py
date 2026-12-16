@@ -2,7 +2,7 @@
 """
 Hebrew slide-authoring Markdown (slide-md) -> PowerPoint (.pptx) converter, RTL-aware.
 
-Reads slide-md format 2.0 (specified in the slide-md-format skill; SKILL.md
+Reads slide-md format 2.1 (specified in the slide-md-format skill; SKILL.md
 has a summary). Produces a basic, editable .pptx
 skeleton (one slide per block, native PowerPoint sections, speaker notes), to be
 styled afterwards. Without a template the deck is 16:9 widescreen.
@@ -29,11 +29,13 @@ Direction handling
 """
 
 import argparse
+import io
 import json
 import os
 import re
 import sys
 import uuid
+from urllib.parse import unquote
 from xml.sax.saxutils import escape
 
 import mistune
@@ -220,15 +222,35 @@ def anchor_text(prefix):
     return ""
 
 
+# ![alt](path), ![alt](<path with spaces>), optionally with a "title"
+MD_IMAGE_RE = re.compile(
+    r"""(?<!\\)!\[(?P<alt>(?:[^\[\]]|\[[^\[\]]*\])*)\]
+        \(\s*(?:<(?P<angle>[^<>\n]+)>|(?P<path>(?:[^\s()]|\([^\s()]*\))+))
+        (?:\s+(?:"[^"]*"|'[^']*'))?\s*\)""", re.VERBOSE)
+
+
+def _canonical_image(m):
+    """A Markdown image as the canonical [image: path — "alt"]."""
+    alt = " ".join(m.group("alt").split())
+    path = m.group("angle") or m.group("path")
+    return f"[image: {path}" + (f' — "{alt}"' if alt else "") + "]"
+
+
 def _extract_brackets_plain(text, before=""):
     """Bracket extraction on text known to contain no code.
-    A '[...]' immediately followed by '(' is a Markdown link and kept. Brackets
+    A '[...]' immediately followed by '(' is a Markdown link and kept, unless a
+    '!' before it makes it an image (an alias of [image: ...]). Brackets
     kept literally (so '[^]' stays recognisable). One nesting level tolerated.
     `before` is the body text preceding `text`, used for anchors."""
     out, instr = [], []
     i, n = 0, len(text)
     while i < n:
         ch = text[i]
+        if ch == "!":
+            m = MD_IMAGE_RE.match(text, i)
+            if m:
+                instr.append((_canonical_image(m), anchor_text(before + "".join(out))))
+                i = m.end(); continue
         if ch == "[":
             depth, j = 1, i + 1
             while j < n and depth:
@@ -568,7 +590,18 @@ def add_table_shape(slide, tok, left, top, width, director, code_font):
     return top + height + Inches(0.2)
 
 
+def _unescape_code_pipes(tokens):
+    """Inside a table, a pipe in code has to be written \\| too; mistune leaves
+    the backslash in (it removes it only outside code)."""
+    for tok in tokens or []:
+        if tok.get("type") == "codespan":
+            tok["raw"] = tok.get("raw", "").replace("\\|", "|")
+        else:
+            _unescape_code_pipes(tok.get("children"))
+
+
 def _fill_cell(cell, cellfmt, director, code_font, bold):
+    _unescape_code_pipes(cellfmt.get("children"))
     text = inline_text(cellfmt.get("children"))
     direction, _ = director.decide(text)
     p = cell.text_frame.paragraphs[0]
@@ -578,22 +611,44 @@ def _fill_cell(cell, cellfmt, director, code_font, bold):
 
 
 # ---------------------------------------------------------------------------
-# Images
+# Images and QR codes
 # ---------------------------------------------------------------------------
 
 IMAGE_RE = re.compile(r"^\s*image:\s*(.*)$", re.IGNORECASE)
 
 
-def parse_image(instruction, base_dir):
-    inside = instruction.strip()[1:-1].strip()
-    m = IMAGE_RE.match(inside)
+QR_RE = re.compile(r"^\s*qr:\s*(.*)$", re.IGNORECASE)
+ALT_RE = re.compile(r'\s*[—–-]\s*"(.*)"\s*$')
+FULL_URL_RE = re.compile(r"^[a-z][a-z0-9+.-]*:\S+$", re.IGNORECASE)
+QR_NAME = "qr: "   # shape-name prefix; pptx-to-slide-md reads the URL back from it
+
+
+def _parse_media(instruction, kind_re):
+    """'[kind: target — "alt"]' -> (target, alt), or None if it's another kind."""
+    m = kind_re.match(instruction.strip()[1:-1].strip())
     if not m:
         return None
-    rest = re.sub(r'\s*[—–-]\s*".*"\s*$', "", m.group(1)).strip()
-    if not rest:
-        return None
-    path = rest if os.path.isabs(rest) else os.path.join(base_dir, rest)
-    return path if os.path.exists(path) else None
+    alt = ALT_RE.search(m.group(1))
+    target = m.group(1)[:alt.start()] if alt else m.group(1)
+    return target.strip(), alt.group(1) if alt else ""
+
+
+def find_image(target, base_dir):
+    """Path of an existing local file, or None. %20 etc. are decoded if needed."""
+    for name in (target, unquote(target)):
+        path = os.path.join(base_dir, name)   # an absolute name wins
+        if name and os.path.isfile(path):
+            return path
+    return None
+
+
+def make_qr(url):
+    """PNG of a QR code that points directly at url, quiet zone included."""
+    import segno
+    buf = io.BytesIO()
+    segno.make(url, error="m", micro=False).save(buf, kind="png", scale=20, border=4)
+    buf.seek(0)
+    return buf
 
 
 def design_line(instruction, anchor):
@@ -608,17 +663,22 @@ def is_hidden_marker(instruction):
     return instruction.strip()[1:-1].strip().lower() == "hidden slide"
 
 
-def add_image(slide, path, left, top, max_w, max_h):
+def add_image(slide, source, alt, name, left, top, max_w, max_h):
+    """Place a picture (a path or a file-like object), centered and scaled to fit."""
     from PIL import Image
     try:
-        with Image.open(path) as im:
+        with Image.open(source) as im:
             iw, ih = im.size
     except Exception:
         iw, ih = 4, 3
     scale = min(max_w / iw, max_h / ih)
     w, h = int(iw * scale), int(ih * scale)
     cx = left + (max_w - w) // 2
-    slide.shapes.add_picture(path, cx, top, width=w, height=h)
+    pic = slide.shapes.add_picture(source, cx, top, width=w, height=h)
+    if name:
+        pic.name = name
+    # python-pptx fills in the file name, which is not alt text
+    pic._element.nvPicPr.cNvPr.set("descr", alt)
     return top + h + Inches(0.2)
 
 
@@ -744,10 +804,21 @@ def build(slides, out_path, template, overrides, code_font, base_dir):
         for ins, anchor in sl["instructions"]:
             if is_hidden_marker(ins):
                 continue
-            img = parse_image(ins, base_dir)
-            if img:
-                images.append(img)
-                continue
+            media = _parse_media(ins, IMAGE_RE)
+            if media:
+                path = find_image(media[0], base_dir)
+                if path:
+                    images.append((path, media[1], None))
+                    continue
+                warnings.append(f"slide {n}: image not found, left as a design "
+                                f"instruction: {media[0]}")
+            media = _parse_media(ins, QR_RE)
+            if media:
+                if FULL_URL_RE.match(media[0]):
+                    images.append((make_qr(media[0]), media[1], QR_NAME + media[0]))
+                    continue
+                warnings.append(f"slide {n}: no QR code made, not a full URL "
+                                f"(https://…): {media[0]}")
             if ins.strip()[1:-1].strip() == "^":
                 warnings.append(f"slide {n}: [^] in the slide body is not part of "
                                 "format 2; describe click steps in the Design "
@@ -788,10 +859,10 @@ def build(slides, out_path, template, overrides, code_font, base_dir):
 
         for tok in tables:
             cursor = add_table_shape(slide, tok, left, cursor, width, director, code_font)
-        for img in images:
+        for source, alt, name in images:
             avail_h = max(Inches(1.5), (body_ph.top + body_ph.height - cursor)
                           if body_ph is not None else Inches(4))
-            cursor = add_image(slide, img, left, cursor, width, avail_h)
+            cursor = add_image(slide, source, alt, name, left, cursor, width, avail_h)
 
         write_notes(slide, sl["notes_md"], sl["design_md"], design_lines,
                     director, code_font)

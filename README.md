@@ -20,7 +20,7 @@ The three `hebrew-*` skills run on English Markdown as well, but their reason to
 
 `slide-md-to-pptx` and `pptx-to-slide-md` share one plain-text slide-authoring format. Its only full copy is the [`slide-md-format`](./slide-md-format/skills/slide-md-format/SKILL.md) skill; the two converters carry a short summary and point to it.
 
-All five are portable: the four converters are pure Python (`python-docx` / `python-pptx` / `mistune` / `beautifulsoup4` / `Pillow`) and `slide-md-format` is plain Markdown, with no agent-specific tool dependencies, so they work in any runtime that supports the `SKILL.md` standard.
+All five are portable: the four converters are pure Python (`python-docx` / `python-pptx` / `mistune` / `beautifulsoup4` / `Pillow` / `segno`) and `slide-md-format` is plain Markdown, with no agent-specific tool dependencies, so they work in any runtime that supports the `SKILL.md` standard.
 
 ## Install / use
 

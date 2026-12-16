@@ -1,10 +1,10 @@
 ---
 name: slide-md-to-pptx
 description: >-
-  Convert a file written in the user's slide-authoring Markdown (slide-md) format – English, Hebrew, or mixed Hebrew/English – into a basic PowerPoint .pptx skeleton with full right-to-left (RTL) support. Use whenever the user wants to turn slide-md (blocks separated by `---`, content/notes separated by `===`, `# [Section …]` / `## [Slide …]` labels, `**Speaker Notes:**` and `**Design Instructions:**` blocks) into an editable deck, or complains that pasting such Markdown into PowerPoint breaks right-to-left alignment, flips the punctuation around English, or flags every Hebrew word as a typo. Produces real title/body placeholders, native PowerPoint sections, speaker notes with a Design Instructions block for the deck's designer (e.g. Claude for PowerPoint), tables, embedded images, and per-paragraph text direction. The output is intentionally unstyled, ready to be designed afterwards.
+  Convert a file written in the user's slide-authoring Markdown (slide-md) format – English, Hebrew, or mixed Hebrew/English – into a basic PowerPoint .pptx skeleton with full right-to-left (RTL) support. Use whenever the user wants to turn slide-md (blocks separated by `---`, content/notes separated by `===`, `# [Section …]` / `## [Slide …]` labels, `**Speaker Notes:**` and `**Design Instructions:**` blocks) into an editable deck, or complains that pasting such Markdown into PowerPoint breaks right-to-left alignment, flips the punctuation around English, or flags every Hebrew word as a typo. Produces real title/body placeholders, native PowerPoint sections, speaker notes with a Design Instructions block for the deck's designer (e.g. Claude for PowerPoint), tables, embedded images, generated QR codes, and per-paragraph text direction. The output is intentionally unstyled, ready to be designed afterwards.
 metadata:
-  version: 2.0.1
-  format-version: "2.0"
+  version: 2.1.0
+  format-version: "2.1"
   author: Assaf Tzur-El
 ---
 
@@ -18,10 +18,10 @@ Pasting slide-md into PowerPoint forces the user to right-align every Hebrew par
 
 ## How to run it
 
-The converter is `scripts/slide_md_to_pptx.py` (Python 3; needs `python-pptx`, `mistune`, and `Pillow`, listed in `requirements.txt`):
+The converter is `scripts/slide_md_to_pptx.py` (Python 3; needs `python-pptx`, `mistune`, `Pillow`, and `segno`, listed in `requirements.txt`):
 
 ```bash
-pip install python-pptx mistune Pillow --break-system-packages   # if needed
+pip install python-pptx mistune Pillow segno --break-system-packages   # if needed
 python scripts/slide_md_to_pptx.py INPUT.md -o OUTPUT.pptx
 ```
 
@@ -37,7 +37,7 @@ By default, run the converter without `--template`: the output is meant to be de
 
 ## Input format (summary)
 
-The converter reads **slide-md format 2.0**. The full specification is the `slide-md-format` skill; load it when you need more than this summary (writing or fixing a slide-md file, or an input the summary doesn't cover).
+The converter reads **slide-md format 2.1**. The full specification is the `slide-md-format` skill; load it when you need more than this summary (writing or fixing a slide-md file, or an input the summary doesn't cover).
 
 ```markdown
 # [Section 1: Section Name (~N min)]   <- native PowerPoint section "Section Name (~N min)"
@@ -48,7 +48,9 @@ The converter reads **slide-md format 2.0**. The full specification is the `slid
 
 Slide content: bullets, numbered lists, tables, **bold**, *italic*, `code`, [links](url).
 
-[image: path/to/pic.png — "alt"]       <- embedded on the slide
+[image: path/to/pic.png — "alt"]       <- embedded on the slide; ![alt](path/to/pic.png) works too
+
+[qr: https://example.com — "alt"]      <- QR code, generated and embedded
 
 "A quote worth showing."
 [quote, large font]                    <- design instruction for the text above it
@@ -69,7 +71,7 @@ Bullets on click, one per click.
 - `---` separates slides; `===` separates the slide content from the notes.
 - Section labels (`# [Section N: Name]`, or bare `[Section N: Name]`) start a native section named after the text that follows the colon. Slide labels (`## [Slide N: …]`, or bare `[Slide N]`) are dropped.
 - The first `# Heading` is the slide title; `# (untitled)` means no title.
-- In the slide content, `[image: …]` is embedded, `[hidden slide]` is dropped, links and code are kept, and **any other `[bracket]` is a design instruction**: it is removed from the slide and added to the Design Instructions block, labeled with the text it followed.
+- In the slide content, `[image: …]` (or its alias `![alt](path)`) is embedded, `[qr: URL]` becomes a QR code, `[hidden slide]` is dropped, links and code are kept, and **any other `[bracket]` is a design instruction**: it is removed from the slide and added to the Design Instructions block, labeled with the text it followed.
 - The notes are carried as written, brackets included. `*(none)*` means no notes.
 - `**Design Instructions:**` is the last block of the notes.
 
@@ -85,10 +87,19 @@ Bullets on click, one per click.
 | `` `code` `` / fenced blocks | monospace runs (LTR) |
 | `[text](url)` | hyperlinked runs |
 | tables | a table shape (RTL column order when Hebrew) |
-| `[image: …]` | embedded picture |
+| `[image: …]`, `![alt](path)` | embedded picture, with its alt text |
+| `[qr: URL — "alt"]` | embedded picture of a QR code |
 | other `[brackets]` in the slide content | lines in the notes' Design Instructions block, as `"<text>": <instruction>` |
 | speaker notes | notes pane; single line breaks preserved |
 | `**Design Instructions:**` block | end of the notes pane, after a bold `Design Instructions:` paragraph |
+
+An image file that isn't found (or is a web address) is not embedded: the bracket goes to the Design Instructions block and a warning is printed. Tell the user about every such warning.
+
+## QR codes
+
+`[qr: https://… — "alt"]` is generated locally with `segno` and encodes the URL itself, so nothing on stage depends on a QR site or its redirects. The bracket needs a full URL, scheme included; anything else stays a design instruction, with a warning. The URL is also kept in the picture's name (`qr: https://…`, visible in PowerPoint's Selection Pane), which is how `pptx-to-slide-md` turns the picture back into `[qr: …]`.
+
+Remind the user to scan each code from the final, designed deck: recoloring it, cropping its white margin, or shrinking it can make it unreadable.
 
 ## Speaker notes and the Design Instructions block
 

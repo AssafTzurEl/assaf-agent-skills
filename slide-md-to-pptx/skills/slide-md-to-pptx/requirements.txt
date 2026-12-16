@@ -1,3 +1,4 @@
 python-pptx>=1.0
 mistune>=3.0
 Pillow>=9.0
+segno>=1.5

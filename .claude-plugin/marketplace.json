@@ -24,7 +24,7 @@
       "name": "slide-md-to-pptx",
       "source": "./slide-md-to-pptx",
       "description": "Convert slide-authoring Markdown (slide-md) – English, Hebrew, or mixed – into a PowerPoint .pptx skeleton with full RTL support.",
-      "version": "2.0.1",
+      "version": "2.1.0",
       "author": {
         "name": "Assaf Tzur-El",
         "email": "assaf@tzurel.co.il"
@@ -48,7 +48,7 @@
       "name": "pptx-to-slide-md",
       "source": "./pptx-to-slide-md",
       "description": "Extract an existing PowerPoint .pptx back into slide-authoring Markdown (slide-md); inverse of slide-md-to-pptx, so a deck can round-trip.",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "author": {
         "name": "Assaf Tzur-El",
         "email": "assaf@tzurel.co.il"
@@ -60,7 +60,7 @@
       "name": "slide-md-format",
       "source": "./slide-md-format",
       "description": "The slide-authoring Markdown (slide-md) format spec shared by slide-md-to-pptx and pptx-to-slide-md, including the Design Instructions block for the deck's designer.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": {
         "name": "Assaf Tzur-El",
         "email": "assaf@tzurel.co.il"

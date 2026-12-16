@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Extract a .pptx into slide-authoring Markdown (slide-md).
 
-Writes slide-md format 2.0 (specified in the slide-md-format skill). Output is
+Writes slide-md format 2.1 (specified in the slide-md-format skill). Output is
 one block per slide, separated by `---`. Within a slide, `===` separates the
 slide content from the notes. Blank lines between blocks are emitted so
 Markdown viewers render each as its own paragraph. A typical slide:
@@ -13,7 +13,7 @@ Markdown viewers render each as its own paragraph. A typical slide:
     # Slide Title
 
     Body as markdown: bullets, numbered lists, tables, **bold**, *italic*,
-    ~~strike~~, `code`, [links](url).
+    ~~strike~~, `code`, fenced code blocks, [links](url).
 
     [image: assets/slide3_img1.png — "alt text"]
 
@@ -35,7 +35,10 @@ Rules:
   * `# [Section N: Name]` marks a presentation section (emitted only when the
     deck uses sections); `## [Slide N]` labels each slide by its position.
   * The first `# heading` is the slide title.
-  * Images are emitted as `[image: path — "alt"]`; charts and SmartArt as
+  * Code is recognized by its monospace font: whole paragraphs become a fenced
+    block, runs inside other text become `code` spans.
+  * Images are emitted as `[image: path — "alt"]`; QR codes made by
+    slide-md-to-pptx as `[qr: URL — "alt"]`; charts and SmartArt as
     `[chart: …]` / `[SmartArt/diagram — …]`.
   * Animations go in the notes' `**Design Instructions:**` block (last in the
     notes), so a designer can rebuild them on a fresh deck.
@@ -58,7 +61,144 @@ import sys
 from lxml import etree
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
+from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml.ns import qn
+
+# ----------------------------------------------------------------------------
+# code detection (monospace fonts)
+# ----------------------------------------------------------------------------
+
+MONO_FONT_RE = re.compile(
+    r"mono\b|\bcode\b|firacode|courier|consol|cascadia|caskaydia|menlo|monaco"
+    r"|monolisa|typewriter|inconsolata|iosevka|anonymous pro|^hack\b",
+    re.IGNORECASE)
+
+# Lines that can only be compiler, linker, or build-tool output.
+OUTPUT_LINE_RE = re.compile(
+    r"^\s*(?:"
+    r"(?:[A-Za-z]:)?[^:\"'\n]+:\d+(?::\d+)?:\s*(?:fatal |runtime )?(?:error|warning|note)\b"  # gcc, clang
+    r"|(?:[A-Za-z]:)?[^:\"'\n]+\(\d+(?:,\d+)?\)\s*:\s*(?:fatal )?(?:error|warning|note)\b"     # MSVC, C#
+    r"|(?:[\w.+-]+\s*:\s*)?(?:fatal )?(?:error|warning)(?: [A-Z]+\d+|\[E\d+\])?\s*: \S"        # cl, ld, rustc
+    r"|In file included from "
+    r"|[^:\"'\n]+: (?:In (?:\w+ )*(?:function|constructor|destructor|instantiation|substitution)\b|At global scope:)"
+    r"|.*: undefined reference to "
+    r"|g?make(?:\[\d+\])?: \*\*\* "
+    r"|\d+ (?:errors?|warnings?)(?: and \d+ errors?)? generated\."
+    r"|==\d+==\s*(?:ERROR|WARNING): "
+    r")")
+COMMENT_LINE_RE = re.compile(r"^\s*(?://|/\*|\*|#|--)")
+PROMPT_LINE_RE = re.compile(r"^\s*(?:\$ |(?:PS )?[A-Za-z]:\\[^>]*>)")
+
+
+def is_code_font(name, theme_fonts=frozenset()):
+    """A monospace font marks code, unless it is the deck's own theme font (then
+    all the text is monospace, and the font says nothing)."""
+    return bool(name and not name.startswith("+")
+                and name.lower() not in theme_fonts
+                and MONO_FONT_RE.search(name))
+
+
+def get_theme_fonts(slide):
+    """Lower-case names of the theme's heading and body fonts."""
+    try:
+        theme = slide.slide_layout.slide_master.part.part_related_by(RT.THEME)
+        root = etree.fromstring(theme.blob)
+    except Exception:
+        return frozenset()
+    names = (root.find(f".//{qn('a:' + kind)}/{qn('a:latin')}")
+             for kind in ("majorFont", "minorFont"))
+    return frozenset(el.get("typeface", "").lower() for el in names if el is not None)
+
+
+def _latin(props):
+    """Latin typeface set directly on an rPr/defRPr element, or None."""
+    el = props.find(qn("a:latin")) if props is not None else None
+    return el.get("typeface") if el is not None else None
+
+
+def style_chain(tf):
+    """The list styles a text frame's paragraphs inherit from, nearest first:
+    its own, then (for a placeholder) the layout's, the master's, and the
+    master's body style. python-pptx doesn't resolve inherited formatting."""
+    chain = [tf._txBody.find(qn("a:lstStyle"))]
+    shape = tf._parent
+    try:
+        if shape.is_placeholder:
+            base = shape._base_placeholder
+            while base is not None:
+                chain.append(base._element.find(f".//{qn('a:lstStyle')}"))
+                base = getattr(base, "_base_placeholder", None)
+            master = shape.part.slide.slide_layout.slide_master
+            chain.append(master._element.find(f"{qn('p:txStyles')}/{qn('p:bodyStyle')}"))
+    except Exception:
+        pass  # e.g. notes, which have no layout
+    return [el for el in chain if el is not None]
+
+
+def _level_styles(para, chain):
+    tag = qn(f"a:lvl{(para.level or 0) + 1}pPr")
+    return [el for el in (style.find(tag) for style in chain) if el is not None]
+
+
+def is_code_para(para, chain, theme_fonts):
+    """True for an unbulleted paragraph whose text is all monospace, whether the
+    font is set on the runs or inherited. A bulleted one stays a list item."""
+    runs = [r for r in para.runs if r.text.strip()]
+    if not runs:
+        return False
+    styles = _level_styles(para, chain)
+    inherited = next((f for f in (_latin(s.find(qn("a:defRPr"))) for s in styles) if f), None)
+    if not all(is_code_font(_latin(r._r.find(qn("a:rPr"))) or inherited, theme_fonts)
+               for r in runs):
+        return False
+    pPr = para._p.find(qn("a:pPr"))
+    for props in ([pPr] if pPr is not None else []) + styles:
+        if props.find(qn("a:buNone")) is not None:
+            return True
+        if any(props.find(qn(t)) is not None for t in ("a:buChar", "a:buAutoNum", "a:buBlip")):
+            return False
+    return True
+
+
+def _fence(lines, tag=""):
+    while lines and not lines[0].strip():
+        lines = lines[1:]
+    while lines and not lines[-1].strip():
+        lines = lines[:-1]
+    if not lines:
+        return ""
+    longest = max((len(m) for l in lines for m in re.findall(r"`+", l)), default=0)
+    ticks = "`" * max(3, longest + 1)
+    return "\n".join([ticks + tag, *lines, ticks])
+
+
+def code_md(paras):
+    """Fenced block(s) for consecutive code paragraphs, indentation kept. Build
+    output gets its own ```text block; other code gets no language tag, because
+    the file doesn't say what the language is."""
+    base = min(p.level or 0 for p in paras if p.text.strip())
+    lines = []
+    for p in paras:
+        pad = "    " * max(0, (p.level or 0) - base)
+        # python-pptx gives a soft line break as a vertical tab
+        for line in p.text.replace("\xa0", " ").split("\v"):
+            lines.append((pad + line).rstrip())
+    start = next((k for k, l in enumerate(lines)
+                  if OUTPUT_LINE_RE.match(l) and not COMMENT_LINE_RE.match(l)), len(lines))
+    # the command that produced the output belongs with it
+    if start < len(lines):
+        while start and (not lines[start - 1].strip() or PROMPT_LINE_RE.match(lines[start - 1])):
+            start -= 1
+    return "\n\n".join(b for b in (_fence(lines[:start]), _fence(lines[start:], "text")) if b)
+
+
+def _code_span(text):
+    longest = max((len(m) for m in re.findall(r"`+", text)), default=0)
+    if not longest:
+        return f"`{text}`"
+    ticks = "`" * (longest + 1)
+    return f"{ticks} {text} {ticks}"
+
 
 # ----------------------------------------------------------------------------
 # inline run / paragraph formatting
@@ -69,8 +209,8 @@ def shorten(text, limit=70):
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "\u2026"
 
 
-def _emph(text, bold, italic, strike, addr):
-    """Wrap a piece of text with markdown emphasis/strike/link, preserving outer spaces."""
+def _emph(text, bold, italic, strike, addr, code=False):
+    """Wrap a piece of text with markdown code/emphasis/strike/link, preserving outer spaces."""
     if text == "":
         return ""
     core = text.strip()
@@ -78,7 +218,7 @@ def _emph(text, bold, italic, strike, addr):
         return text  # whitespace only
     lead = text[: len(text) - len(text.lstrip())]
     trail = text[len(text.rstrip()):]
-    md = core
+    md = _code_span(core) if code else core
     if bold and italic:
         md = f"***{md}***"
     elif bold:
@@ -92,7 +232,7 @@ def _emph(text, bold, italic, strike, addr):
     return f"{lead}{md}{trail}"
 
 
-def para_md(para, br_sep=" "):
+def para_md(para, br_sep=" ", theme_fonts=frozenset()):
     """Render a paragraph to inline markdown.
 
     Walks the <a:p> children so soft line breaks (<a:br>) and fields (<a:fld>,
@@ -105,7 +245,7 @@ def para_md(para, br_sep=" "):
     appear as paragraph breaks in Markdown)."""
     runs = list(para.runs)
     ri = 0
-    segs = []  # ['run', text, bold, italic, strike, link] or ['br']
+    segs = []  # ['run', text, bold, italic, strike, link, code] or ['br']
     for child in para._p:
         tag = etree.QName(child).localname
         if tag == "r":
@@ -118,6 +258,7 @@ def para_md(para, br_sep=" "):
             italic = bool(run.font.italic) if run is not None else False
             strike = False
             link = None
+            code = is_code_font(_latin(child.find(qn("a:rPr"))), theme_fonts)
             if run is not None:
                 rPr = run._r.find(qn("a:rPr"))
                 if rPr is not None and rPr.get("strike") in ("sngStrike", "dblStrike"):
@@ -126,13 +267,13 @@ def para_md(para, br_sep=" "):
                     link = run.hyperlink.address
                 except Exception:
                     link = None
-            segs.append(["run", text, bold, italic, strike, link])
+            segs.append(["run", text, bold, italic, strike, link, code])
         elif tag == "br":
             segs.append(["br"])
         elif tag == "fld":
             text = child.findtext(qn("a:t")) or ""
             if text:
-                segs.append(["run", text, False, False, False, None])
+                segs.append(["run", text, False, False, False, None, False])
 
     merged = []
     for seg in segs:
@@ -147,13 +288,13 @@ def para_md(para, br_sep=" "):
         if seg[0] == "br":
             out.append(br_sep)  # soft line break -> space (slide body) or newline (notes)
         else:
-            out.append(_emph(seg[1], seg[2], seg[3], seg[4], seg[5]))
+            out.append(_emph(*seg[1:]))
     return "".join(out).rstrip()
 
 
-def title_md(shape):
+def title_md(shape, theme_fonts=frozenset()):
     """One-line title text (collapses soft breaks / multiple paragraphs)."""
-    parts = [para_md(p) for p in shape.text_frame.paragraphs]
+    parts = [para_md(p, theme_fonts=theme_fonts) for p in shape.text_frame.paragraphs]
     return " ".join(" ".join(p.split()) for p in parts if p.strip())
 
 
@@ -171,8 +312,9 @@ def bullet_kind(para, body_default):
     return "bullet" if body_default else "none"
 
 
-def render_text_frame(tf, body_default, double_space=False):
-    """Render a text frame to Markdown.
+def render_text_frame(tf, body_default, double_space=False, theme_fonts=frozenset()):
+    """Render a text frame to Markdown. Consecutive code paragraphs (see
+    is_code_para) become one fenced block, blank lines between them included.
 
     double_space=True is used for speaker notes: each paragraph is separated
     by a blank line, and soft line breaks (<a:br> / Shift+Enter) are rendered
@@ -180,9 +322,26 @@ def render_text_frame(tf, body_default, double_space=False):
     br_sep = "\n\n" if double_space else " "
     lines = []
     counters = {}
-    for para in tf.paragraphs:
+    paras = list(tf.paragraphs)
+    chain = style_chain(tf)
+    is_code = [is_code_para(p, chain, theme_fonts) for p in paras]
+    i = 0
+    while i < len(paras):
+        if is_code[i]:
+            end = i + 1
+            for k in range(i + 1, len(paras)):
+                if is_code[k]:
+                    end = k + 1
+                elif paras[k].text.strip():
+                    break
+            lines += ["", code_md(paras[i:end]), ""]
+            counters.clear()
+            i = end
+            continue
+        para = paras[i]
+        i += 1
         level = para.level or 0
-        md = para_md(para, br_sep=br_sep)
+        md = para_md(para, br_sep=br_sep, theme_fonts=theme_fonts)
         if md.strip() == "":
             lines.append("")
             continue
@@ -277,7 +436,7 @@ def register(shape, registry, label=None, paragraphs=None):
     registry[sid] = info
 
 
-def render_table(table):
+def render_table(table, theme_fonts=frozenset()):
     rows = list(table.rows)
     if not rows:
         return ""
@@ -285,7 +444,7 @@ def render_table(table):
     def cell_md(cell):
         parts = []
         for p in cell.text_frame.paragraphs:
-            t = para_md(p).strip()
+            t = para_md(p, theme_fonts=theme_fonts).strip()
             if t:
                 parts.append(t)
         return (" ".join(parts)).replace("|", "\\|").strip() or " "
@@ -331,6 +490,12 @@ def process_shape(shape, ctx):
         except Exception:
             is_picture = False
     if is_picture:
+        # slide-md-to-pptx names a generated QR code after its URL
+        qr = re.match(r"qr: (\S+)$", shape.name or "")
+        if qr:
+            alt = alt_text(shape)
+            register(shape, registry, label=f'QR code "{qr.group(1)}"', paragraphs=None)
+            return [f"[qr: {qr.group(1)}" + (f' \u2014 "{alt}"' if alt else "") + "]"]
         fname = save_image(shape, ctx)
         alt = alt_text(shape)
         ref = f"{ctx['images_subdir']}/{fname}" if ctx["extract_images"] else fname
@@ -343,7 +508,7 @@ def process_shape(shape, ctx):
     # table
     if shape.has_table:
         register(shape, registry, label="table")
-        md = render_table(shape.table)
+        md = render_table(shape.table, ctx["theme_fonts"])
         if md:
             blocks.append(md)
         return blocks
@@ -381,7 +546,8 @@ def process_shape(shape, ctx):
     # text-bearing shape (placeholder text box, autoshape with text, etc.)
     if shape.has_text_frame and shape.text_frame.text.strip():
         register(shape, registry)
-        md = render_text_frame(shape.text_frame, body_default=is_body_placeholder(shape))
+        md = render_text_frame(shape.text_frame, body_default=is_body_placeholder(shape),
+                               theme_fonts=ctx["theme_fonts"])
         if md.strip():
             blocks.append(md)
         ctx.setdefault("text_lines", []).extend(
@@ -532,9 +698,10 @@ def extract_slide(slide, idx, ctx):
     ctx["idx"] = idx
     ctx["img_count"] = 0
     ctx["text_lines"] = []
+    ctx["theme_fonts"] = get_theme_fonts(slide)
 
     title_shape = slide.shapes.title
-    title_text = title_md(title_shape) if title_shape is not None else ""
+    title_text = title_md(title_shape, ctx["theme_fonts"]) if title_shape is not None else ""
 
     content_blocks = []
     for shape in slide.shapes:
@@ -559,7 +726,8 @@ def extract_slide(slide, idx, ctx):
     if slide.has_notes_slide:
         tf = slide.notes_slide.notes_text_frame
         if tf is not None:
-            notes_md = render_text_frame(tf, body_default=False, double_space=True).strip()
+            notes_md = render_text_frame(tf, body_default=False, double_space=True,
+                                         theme_fonts=ctx["theme_fonts"]).strip()
     notes_md, design_md = split_design(notes_md)
     design = "\n\n".join(d for d in (design_md, anim) if d)
     notes_section = "**Speaker Notes:**\n\n" + (notes_md if notes_md else "*(none)*")
@@ -687,6 +855,28 @@ def get_slide_sections(prs):
     return pos_to_section if found else {}
 
 
+def untagged_code(block, idx):
+    """One line per fenced block of this slide that has no language tag, so the
+    user can be asked for the languages. The deck itself doesn't record them."""
+    found, ticks, body, where = [], None, [], ""
+    for line in block.split("\n"):
+        if ticks is None:
+            m = re.match(r"(`{3,})(\w*)$", line)
+            if m:
+                ticks, tag, body = m.group(1), m.group(2), []
+            elif line == "===":
+                where = " (notes)"
+        elif line == ticks:
+            if not tag:
+                first = shorten(next((l for l in body if l.strip()), ""), 60)
+                found.append(f"slide {idx}{where}: {len(body)} "
+                             f"line{'s' if len(body) != 1 else ''}, starts with: {first}")
+            ticks = None
+        else:
+            body.append(line)
+    return found
+
+
 def extract(path, images_dir, extract_images=True, slides_wanted=None):
     prs = Presentation(path)
     ctx = {
@@ -696,12 +886,13 @@ def extract(path, images_dir, extract_images=True, slides_wanted=None):
         "assets": [],
     }
     slide_sections = get_slide_sections(prs)
-    blocks, metas = [], []
+    blocks, metas, untagged = [], [], []
     current_section = None
     for i, s in enumerate(prs.slides, start=1):
         if slides_wanted is not None and i not in slides_wanted:
             continue
         block, meta = extract_slide(s, i, ctx)
+        untagged.extend(untagged_code(block, i))
         # Prepend section header when this slide opens a new section
         if slide_sections and i in slide_sections:
             sec_key = slide_sections[i]
@@ -711,7 +902,8 @@ def extract(path, images_dir, extract_images=True, slides_wanted=None):
                 block = f"# [Section {sec_idx}: {sec_name}]\n\n" + block
         blocks.append(block)
         metas.append(meta)
-    return "\n\n---\n\n".join(blocks), ctx["assets"], detect_build_sequences(metas)
+    return ("\n\n---\n\n".join(blocks), ctx["assets"],
+            detect_build_sequences(metas), untagged)
 
 
 def parse_slide_spec(spec, total):
@@ -758,9 +950,9 @@ def main():
         if not slides_wanted:
             sys.exit(f"error: --slides '{args.slides}' selects no slides (deck has {total})")
 
-    text, assets, sequences = extract(args.input, images_dir,
-                                      extract_images=not args.no_images,
-                                      slides_wanted=slides_wanted)
+    text, assets, sequences, untagged = extract(args.input, images_dir,
+                                                extract_images=not args.no_images,
+                                                slides_wanted=slides_wanted)
     with open(out_path, "w", encoding="utf-8") as fh:
         fh.write(text + "\n")
 
@@ -772,6 +964,11 @@ def main():
               "offer to compact each into one progressive-disclosure slide):",
               file=sys.stderr)
         for s in sequences:
+            print("  - " + s, file=sys.stderr)
+    if untagged:
+        print("\nCODE BLOCKS WITHOUT A LANGUAGE (propose a language for each, "
+              "and tag them once the user confirms):", file=sys.stderr)
+        for s in untagged:
             print("  - " + s, file=sys.stderr)
 
 
