@@ -24,7 +24,7 @@
       "name": "slide-md-to-pptx",
       "source": "./slide-md-to-pptx",
       "description": "Convert slide-authoring Markdown (slide-md) – English, Hebrew, or mixed – into a PowerPoint .pptx skeleton with full RTL support.",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "author": {
         "name": "Assaf Tzur-El",
         "email": "assaf@tzurel.co.il"

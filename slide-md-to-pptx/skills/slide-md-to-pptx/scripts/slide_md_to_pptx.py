@@ -50,8 +50,8 @@ WIDE_H = Emu(6858000)    # 7.5"
 # Direction detection (ported from hebrew-md-to-docx)
 # ---------------------------------------------------------------------------
 
-HEB_RE = re.compile(r"[֐-׿יִ-ﭏ]")
-LAT_RE = re.compile(r"[A-Za-zÀ-ɏ]")
+HEB_RE = re.compile(r"[\u0590-\u05FF\uFB1D-\uFB4F]")   # escapes on purpose: a literal U+FB1D decomposes under normalization
+LAT_RE = re.compile(r"[A-Za-z\u00C0-\u024F]")
 AMBIGUOUS_BAND = 0.20
 
 
@@ -80,12 +80,27 @@ def _char_dir(ch):
     return "neutral"
 
 
-def split_runs(text):
-    """Split text into (segment, 'rtl'|'ltr') runs under an RTL base. A neutral
-    char is LTR only when between two LTR characters; otherwise it joins the RTL
-    (Hebrew) flow. Ported from hebrew-md-to-docx."""
+def _strong_dir(text, last=False):
+    """Direction of the first (or last) strong character in text, or None."""
+    for ch in (reversed(text) if last else text):
+        d = _char_dir(ch)
+        if d != "neutral":
+            return d
+    return None
+
+
+def split_runs(text, base="rtl", before="", after=""):
+    """Split text into (segment, 'rtl'|'ltr') runs in a paragraph whose base
+    direction is `base`. A run of neutral chars takes the direction of the
+    strong characters on both sides when they agree, and the paragraph's base
+    direction otherwise (as in the Unicode bidi algorithm). `before` and
+    `after` are the paragraph's text around `text`, so neutrals at the edge of
+    an inline piece (e.g. right before a link) see their real neighbors.
+    Ported from hebrew-md-to-docx."""
     if not text:
         return []
+    edge_prev = _strong_dir(before, last=True) or base
+    edge_next = _strong_dir(after) or base
     atoms = []
     cur, cur_cls = [], None
     for ch in text:
@@ -101,10 +116,10 @@ def split_runs(text):
         if atom[1] != "neutral":
             continue
         prev_dir = next((atoms[j][1] for j in range(i - 1, -1, -1)
-                         if atoms[j][1] != "neutral"), None)
+                         if atoms[j][1] in ("rtl", "ltr")), edge_prev)
         next_dir = next((atoms[j][1] for j in range(i + 1, n)
-                         if atoms[j][1] != "neutral"), None)
-        atom[1] = "ltr" if (prev_dir == "ltr" and next_dir == "ltr") else "rtl"
+                         if atoms[j][1] in ("rtl", "ltr")), edge_next)
+        atom[1] = prev_dir if prev_dir == next_dir else base
 
     merged = []
     for seg, d in atoms:
@@ -375,10 +390,13 @@ def _set_bullet(paragraph, kind):
             pPr.append(el)
 
 
-def add_text(paragraph, text, bold=False, italic=False, url=None):
+def add_text(paragraph, text, bold=False, italic=False, url=None,
+             base="rtl", before="", after=""):
     """One run per script segment, each tagged with a language so neutral
-    punctuation joins the correct side and Hebrew is spell-checked as Hebrew."""
-    for seg, d in split_runs(text):
+    punctuation joins the correct side and Hebrew is spell-checked as Hebrew.
+    `base` is the paragraph's direction; `before`/`after` are the paragraph's
+    text around this piece (see split_runs)."""
+    for seg, d in split_runs(text, base, before, after):
         r = paragraph.add_run(); r.text = seg
         if bold:
             r.font.bold = True
@@ -389,18 +407,44 @@ def add_text(paragraph, text, bold=False, italic=False, url=None):
             r.hyperlink.address = url
 
 
-def add_inline_runs(paragraph, tokens, code_font, bold=False, italic=False):
+def _flat_text(tokens):
+    """The paragraph's text in the order add_inline_runs writes it, for bidi
+    context. Code spans are always LTR runs, so they count as Latin letters."""
+    out = []
     for tok in tokens or []:
         t = tok.get("type")
         if t == "text":
-            add_text(paragraph, tok.get("raw", ""), bold, italic)
-        elif t == "strong":
-            add_inline_runs(paragraph, tok.get("children"), code_font, True, italic)
-        elif t == "emphasis":
-            add_inline_runs(paragraph, tok.get("children"), code_font, bold, True)
-        elif t == "strikethrough":
-            add_inline_runs(paragraph, tok.get("children"), code_font, bold, italic)
+            out.append(tok.get("raw", ""))
         elif t == "codespan":
+            out.append("a" * len(tok.get("raw", "")))
+        elif t in ("strong", "emphasis", "strikethrough", "link"):
+            out.append(_flat_text(tok.get("children")))
+        elif t in ("linebreak", "softbreak"):
+            out.append("\n")
+    return "".join(out)
+
+
+def add_inline_runs(paragraph, tokens, code_font, bold=False, italic=False,
+                    base="rtl", _ctx=None):
+    if _ctx is None:
+        _ctx = {"text": _flat_text(tokens), "pos": 0}
+    for tok in tokens or []:
+        t = tok.get("type")
+        if t == "text":
+            raw = tok.get("raw", "")
+            pos = _ctx["pos"]
+            add_text(paragraph, raw, bold, italic, base=base,
+                     before=_ctx["text"][:pos],
+                     after=_ctx["text"][pos + len(raw):])
+            _ctx["pos"] += len(raw)
+        elif t == "strong":
+            add_inline_runs(paragraph, tok.get("children"), code_font, True, italic, base, _ctx)
+        elif t == "emphasis":
+            add_inline_runs(paragraph, tok.get("children"), code_font, bold, True, base, _ctx)
+        elif t == "strikethrough":
+            add_inline_runs(paragraph, tok.get("children"), code_font, bold, italic, base, _ctx)
+        elif t == "codespan":
+            _ctx["pos"] += len(tok.get("raw", ""))
             r = paragraph.add_run(); r.text = tok.get("raw", "")
             r.font.name = code_font
             if bold:
@@ -411,7 +455,7 @@ def add_inline_runs(paragraph, tokens, code_font, bold=False, italic=False):
         elif t == "link":
             url = tok.get("attrs", {}).get("url", "")
             start = len(paragraph.runs)
-            add_inline_runs(paragraph, tok.get("children"), code_font, bold, italic)
+            add_inline_runs(paragraph, tok.get("children"), code_font, bold, italic, base, _ctx)
             for r in paragraph.runs[start:]:
                 if url:
                     r.hyperlink.address = url
@@ -419,6 +463,7 @@ def add_inline_runs(paragraph, tokens, code_font, bold=False, italic=False):
             # Render single newlines as real breaks so the author's line
             # structure (especially in speaker notes) survives.
             paragraph.add_line_break()
+            _ctx["pos"] += 1
 
 
 class BodyWriter:
@@ -455,7 +500,8 @@ class BodyWriter:
         p.level = level
         set_para_direction(p, direction == "rtl")
         _set_bullet(p, bullet)
-        add_inline_runs(p, tok.get("children"), self.code_font, bold=bold)
+        add_inline_runs(p, tok.get("children"), self.code_font, bold=bold,
+                        base=direction)
         return p
 
     def _list(self, tok, level=0):
@@ -527,7 +573,8 @@ def _fill_cell(cell, cellfmt, director, code_font, bold):
     direction, _ = director.decide(text)
     p = cell.text_frame.paragraphs[0]
     set_para_direction(p, direction == "rtl")
-    add_inline_runs(p, cellfmt.get("children"), code_font, bold=bold)
+    add_inline_runs(p, cellfmt.get("children"), code_font, bold=bold,
+                    base=direction)
 
 
 # ---------------------------------------------------------------------------
@@ -612,7 +659,7 @@ def write_notes(slide, notes_md, design_md, design_lines, director, code_font):
         direction, _ = director.decide(line)
         set_para_direction(p, direction == "rtl")
         _set_bullet(p, "none")
-        add_text(p, line)
+        add_text(p, line, base=direction)
 
 
 # ---------------------------------------------------------------------------
@@ -686,9 +733,10 @@ def build(slides, out_path, template, overrides, code_font, base_dir):
             if sl["title"]:
                 direction, _ = director.decide(sl["title"])
                 set_para_direction(p, direction == "rtl")
-                add_inline_runs(p, first_inline(sl["title"]), code_font)
+                add_inline_runs(p, first_inline(sl["title"]), code_font,
+                                base=direction)
                 if not p.runs:
-                    add_text(p, sl["title"])
+                    add_text(p, sl["title"], base=direction)
             else:
                 no_title.append(n)
 

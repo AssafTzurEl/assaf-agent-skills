@@ -3,7 +3,7 @@ name: slide-md-to-pptx
 description: >-
   Convert a file written in the user's slide-authoring Markdown (slide-md) format – English, Hebrew, or mixed Hebrew/English – into a basic PowerPoint .pptx skeleton with full right-to-left (RTL) support. Use whenever the user wants to turn slide-md (blocks separated by `---`, content/notes separated by `===`, `# [Section …]` / `## [Slide …]` labels, `**Speaker Notes:**` and `**Design Instructions:**` blocks) into an editable deck, or complains that pasting such Markdown into PowerPoint breaks right-to-left alignment, flips the punctuation around English, or flags every Hebrew word as a typo. Produces real title/body placeholders, native PowerPoint sections, speaker notes with a Design Instructions block for the deck's designer (e.g. Claude for PowerPoint), tables, embedded images, and per-paragraph text direction. The output is intentionally unstyled, ready to be designed afterwards.
 metadata:
-  version: 2.0.0
+  version: 2.0.1
   format-version: "2.0"
   author: Assaf Tzur-El
 ---
@@ -116,7 +116,7 @@ In a new Claude for PowerPoint chat, paste the full prompt again; within the sam
 Unlike Word, PowerPoint sets text direction per **paragraph**, and there is no per-run RTL flag. So:
 
 - Each paragraph's base direction is chosen by the **majority of strong directional characters** (Hebrew vs Latin), and written as `a:pPr/@rtl` plus a matching `@algn` (right for RTL, left for LTR).
-- Within a paragraph, text is split into runs by script, and each run is tagged with a **language** (`a:rPr/@lang` = `he-IL` or `en-US`). This does two jobs: the spell-checker uses the Hebrew dictionary for Hebrew runs (no more everything-is-a-typo), and PowerPoint resolves bidi per run so neutral punctuation (dash, dot, brackets) around English joins the Hebrew side instead of drifting LTR. Digits stay LTR so numbers like `1920` never reverse.
+- Within a paragraph, text is split into runs by script, and each run is tagged with a **language** (`a:rPr/@lang` = `he-IL` or `en-US`). This does two jobs: the spell-checker uses the Hebrew dictionary for Hebrew runs (no more everything-is-a-typo), and PowerPoint resolves bidi per run so neutral punctuation (dash, dot, brackets) around English joins the Hebrew side instead of drifting LTR. Digits stay LTR so numbers like `1920` never reverse. A neutral run takes the direction of the letters on both sides when they agree, and the paragraph's own direction otherwise, judged across the whole paragraph (so ` • ` between a phone number and a link in an LTR line stays LTR).
 - Near-even paragraphs are printed to stderr as **ambiguous**; resolve them with `--overrides` keyed by the printed index.
 - Tables whose header is Hebrew-dominant get right-to-left column order (`a:tbl` `@rtl`).
 
